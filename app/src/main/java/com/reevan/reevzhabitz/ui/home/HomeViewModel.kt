@@ -22,6 +22,8 @@ import kotlinx.coroutines.launch
 import java.time.LocalDate
 
 data class HomeUiState(
+    /** The day these habits are for. */
+    val today: LocalDate,
     /** Today's habits in display order: to do first, done last. */
     val habits: List<HabitOnDay>,
 )
@@ -39,9 +41,9 @@ class HomeViewModel(
 
     /** Null until the first read completes, so Home doesn't flash its empty message. */
     val state: StateFlow<HomeUiState?> =
-        today.flatMapLatest { habitDao.observeDueOn(it) }
-            .map { habits -> HomeUiState(habits = orderForHome(habits)) }
-            .stateIn(
+        today.flatMapLatest { day ->
+            habitDao.observeDueOn(day).map { habits -> HomeUiState(day, orderForHome(habits)) }
+        }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
             initialValue = null,
@@ -50,6 +52,12 @@ class HomeViewModel(
     fun markDone(habitId: Long) {
         val day = today.value
         viewModelScope.launch { completionDao.markDone(Completion(habitId, day)) }
+    }
+
+    /** Done in its minimal version; the database refuses it if this month's are used up. */
+    fun markMinimal(habitId: Long) {
+        val day = today.value
+        viewModelScope.launch { completionDao.markMinimal(habitId, day) }
     }
 
     fun markNotDone(habitId: Long) {

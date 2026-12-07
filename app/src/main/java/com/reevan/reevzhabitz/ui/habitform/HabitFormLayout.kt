@@ -76,7 +76,7 @@ fun HabitFormScaffold(
 }
 
 /**
- * Name, description, colour and icon — the four fields Add and Edit have in common.
+ * Name, description, minimal version, colour and icon — the fields Add and Edit have in common.
  *
  * [afterDescription] is a slot between the text fields and the pickers, for fields a screen adds
  * of its own (Add Habit's Start From). It sits above the colour and icon grids because they are
@@ -87,6 +87,8 @@ fun HabitDetailsFields(
     name: TextFieldState,
     description: String,
     onDescriptionChange: (String) -> Unit,
+    minimalDescription: String,
+    onMinimalDescriptionChange: (String) -> Unit,
     colorKey: String?,
     onColorChange: (String) -> Unit,
     iconKey: String?,
@@ -97,6 +99,7 @@ fun HabitDetailsFields(
 
     HabitNameField(state = name)
     HabitDescriptionField(value = description, onValueChange = onDescriptionChange)
+    HabitMinimalField(value = minimalDescription, onValueChange = onMinimalDescriptionChange)
     afterDescription()
 
     Column {

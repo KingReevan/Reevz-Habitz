@@ -58,6 +58,17 @@ After all the habits are ticked for a day, the user should feel good for complet
 
 After the star appears, a green card stays pinned at the bottom of the screen that says 'Everything is complete. Fantastic!' The green card must only exist while all habits for the day are done: if the user unticks any habit, it goes away.
 
+### Minimal completion
+
+Sometimes I may not be able to fully complete a habit due to a lack of time or a busy schedule. So each habit has an option of minimal completion: if I can't juggle a football for 12 minutes, I will try to do it for at least 2 minutes; if I can't read 10 pages of a book, I will go for 2 pages.
+
+- Long-pressing a habit on the Home screen opens a small menu with only one item: 'Minimal completion', with the habit's minimal version written under it and how many are left this month.
+- Clicking it crosses the habit out like a normal tick and it sinks to the bottom with the done habits. Its checkbox shows a dash instead of a tick, so it is clear it was done minimally. Unticking works the same as for any done habit (it asks first).
+- Each habit gets only **4 minimal completions per month**, so I don't always do the minimal version. They reset on the 1st of the next month. Unticking a minimal completion gives it back.
+- When it can't be used, the menu item is greyed out and says why: already done today, all 4 used this month (and when more come), or the habit has no minimal version yet.
+- Finishing the day with minimal completions still counts as finishing the day (star and green card).
+- In Statistics, minimal completions don't break the streak (they add to it like a full day), but they don't count as a full completion (see Statistics).
+
 ---
 ## Menu Screen
 
@@ -110,6 +121,8 @@ The screen will look like a form with just Five inputs to be taken from the user
 4. Icon - The habit will be assigned an icon. This icon will be the one displayed on the left edge of the habit on the home screen.
 5. Start From - The date when the habit will start showing in the home screen. By default, it shows the next day (tomorrow). User cannot select any past dates. This will be a calendar date selection (Date Picker).
 
+> **Added 2026-12-07:** a sixth input, **Minimal version**, right under Description: what the minimal completion of the habit is (e.g. '2 pages' for 'Read 10 pages'; see Home → Minimal completion). It is required, like every other input.
+
 At the bottom right of this screen will be a button labelled 'Create.' When it is clicked, the habit will get created and will be shown in the Home screen on the 'Start From' date (It is like scheduling). After clicking on the 'Create' button, the user will be redirected to the Menu screen. If they want to create another habit, they must click on the `Add Habit` button and repeat the process.
 
 ### Advanced options
@@ -133,6 +146,8 @@ After user clicks on the `Edit Habit` button in the Menu they will be taken to t
 2. Habit Description
 3. Color
 4. Icon
+
+> **Added 2026-12-07:** the **Minimal version** (see Home → Minimal completion) can be edited here too. It is required: habits created before minimal completion existed have none, and their first edit asks for one. Until they have one, their Home menu says to add it here.
 
 There will be a 'Save' button on the bottom right. When user clicks it, they will be taken back to the Edit habit screen where all the habits are listed (they can edit another habit if they want).  
 
@@ -159,6 +174,8 @@ Above the calendar UI there will be a thin strip right below the header. This st
 3. The longest completion streak, example '130 days'
 
 Obviously the streak for a habit breaks when one day is missed. Just like Snapchat or Duolingo.
+
+> **Added 2026-12-07 — minimal completions** (see Home → Minimal completion): a day done minimally is a **green ring** (a hollow green circle) in the calendar. It keeps the streak going and adds one to it like a full day, but it doesn't count as a full completion: the 'Days done' X/Y counts only full completions (the minimal day is still one of the Y days due). The strip has a line, 'Done minimally', with how many days were done minimally.
 
 ---
 ## Settings

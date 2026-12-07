@@ -7,6 +7,7 @@ import androidx.room.Transaction
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 import java.time.LocalDate
+import java.time.YearMonth
 
 /** Queries for specific screens are added in the phase that builds that screen. */
 @Dao
@@ -50,25 +51,51 @@ interface HabitDao {
 
     /**
      * Home's list: every active habit that has started by [date] and is due on its weekday, each
-     * with whether it was done that day. Room re-emits whenever `habits` or `completions` changes,
-     * so ticking updates Home at once.
+     * with whether it was done that day (and whether minimally), and how many minimal completions
+     * it has had in [date]'s month. Room re-emits whenever `habits` or `completions` changes, so
+     * ticking updates Home at once.
      */
-    fun observeDueOn(date: LocalDate): Flow<List<HabitOnDay>> =
-        observeDueOn(date, weekdayBit = Weekdays.bit(date.dayOfWeek))
+    fun observeDueOn(date: LocalDate): Flow<List<HabitOnDay>> {
+        val month = YearMonth.from(date)
+        return observeDueOn(
+            date = date,
+            weekdayBit = Weekdays.bit(date.dayOfWeek),
+            monthStart = month.atDay(1),
+            monthEnd = month.atEndOfMonth(),
+        )
+    }
 
-    /** [observeDueOn] with [date]'s weekday as its bit in `habits.days` (see [Weekdays]). */
+    /**
+     * [observeDueOn] with [date]'s weekday as its bit in `habits.days` (see [Weekdays]), and its
+     * month as [monthStart]..[monthEnd].
+     */
     @Query(
         """
         SELECT habits.*,
             EXISTS (
                 SELECT 1 FROM completions
                 WHERE completions.habitId = habits.id AND completions.date = :date
-            ) AS done
+            ) AS done,
+            EXISTS (
+                SELECT 1 FROM completions
+                WHERE completions.habitId = habits.id AND completions.date = :date
+                    AND completions.minimal = 1
+            ) AS minimal,
+            (
+                SELECT COUNT(*) FROM completions
+                WHERE completions.habitId = habits.id AND completions.minimal = 1
+                    AND completions.date BETWEEN :monthStart AND :monthEnd
+            ) AS minimalUsed
         FROM habits
         WHERE deletedOn IS NULL AND startDate <= :date AND (days & :weekdayBit) != 0
         """,
     )
-    fun observeDueOn(date: LocalDate, weekdayBit: Int): Flow<List<HabitOnDay>>
+    fun observeDueOn(
+        date: LocalDate,
+        weekdayBit: Int,
+        monthStart: LocalDate,
+        monthEnd: LocalDate,
+    ): Flow<List<HabitOnDay>>
 
     /** Habits not removed, including ones whose start date is still in the future. */
     @Query("SELECT * FROM habits WHERE deletedOn IS NULL")

@@ -22,9 +22,10 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 
 /**
- * Upgrades old databases — v1, on the phone from 2026-10-03, and v2, from 2026-11-10 — to the
+ * Upgrades old databases — v1, on the phone from 2026-10-03, v2 and v3, from 2026-11-10 — to the
  * current schema through the app's real migrations, and checks no habit, tick or setting is lost
- * on the way, and that Home keeps showing habits in the same order.
+ * on the way, that Home keeps showing habits in the same order, and that every old tick stays a
+ * full one.
  *
  * The old tables are built from the SQL in `app/schemas/.../<n>.json`, copied here: old versions
  * are frozen, so it never changes. Room checks the upgraded schema against the current one when it
@@ -52,6 +53,14 @@ class MigrationTest {
             old.version = version
         }
     }
+
+    /** Every tick in the migrated file that is marked minimal. */
+    private fun minimalTicks(db: HabitDatabase): Int =
+        db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM completions WHERE minimal = 1")
+            .use {
+                it.moveToFirst()
+                it.getInt(0)
+            }
 
     private fun <T> open(check: suspend (HabitDatabase) -> T): T {
         val db = Room.databaseBuilder(context, HabitDatabase::class.java, NAME).build()
@@ -104,6 +113,8 @@ class MigrationTest {
                 db.completionDao().observeDatesFor(1).first().sorted(),
             )
             assertEquals(listOf(day), db.completionDao().observeDatesFor(2).first())
+            assertEquals(0, minimalTicks(db))
+            assertEquals("", read.minimalDescription)
 
             // Still on Home every day of the week, with its ticks.
             (0L..6L).forEach { offset ->
@@ -148,6 +159,56 @@ class MigrationTest {
             assertEquals(listOf(day), db.completionDao().observeDatesFor(1).first())
             assertEquals(listOf(day), db.completionDao().observeDatesFor(3).first())
             assertEquals(HomeSort.OLDEST_FIRST, db.appSettingsDao().get()!!.homeSort)
+            assertEquals(0, minimalTicks(db))
+            assertEquals(CURRENT_VERSION, db.openHelper.readableDatabase.version)
+        }
+    }
+
+    @Test
+    fun v3ToCurrent_keepsEverything_everyTickStaysFull_andNoHabitHasAMinimalVersionYet() {
+        val fridays = Weekdays.toMask(setOf(DayOfWeek.FRIDAY))
+        create(3, V3_SCHEMA) {
+            execSQL(
+                "INSERT INTO habits (id, name, description, colorKey, iconKey, startDate, " +
+                    "createdAt, deletedOn, days, homePosition) VALUES " +
+                    "(1, 'Read', 'Ten pages.', 'teal', 'book', $start, 1000, NULL, 127, 1), " +
+                    "(2, 'Juggle', 'Twelve minutes.', 'sky', 'ball', $start, 2000, NULL, $fridays, 0), " +
+                    "(3, 'Old', 'Gone.', 'coral', 'run', $start, 3000, ${start + 3}, 127, 2)",
+            )
+            execSQL(
+                "INSERT INTO completions (habitId, date) VALUES " +
+                    "(1, $start), (1, ${start + 1}), (2, $start), (3, $start)",
+            )
+            execSQL(
+                "INSERT INTO app_settings (id, themeMode, homeSort) " +
+                    "VALUES (1, 'TOKYO_NIGHT', 'OLDEST_FIRST')",
+            )
+        }
+
+        open { db ->
+            assertEquals(listOf("Juggle", "Read"), homeOrder(db))
+            val juggle = db.habitDao().getById(2)!!
+            assertEquals("Twelve minutes.", juggle.description)
+            assertEquals(setOf(DayOfWeek.FRIDAY), juggle.days)
+            assertEquals(0, juggle.homePosition)
+            assertEquals(day.plusDays(3), db.habitDao().getById(3)!!.deletedOn)
+            listOf(1L, 2L, 3L).forEach { assertEquals("", db.habitDao().getById(it)!!.minimalDescription) }
+
+            assertEquals(
+                listOf(day, day.plusDays(1)),
+                db.completionDao().observeDatesFor(1).first().sorted(),
+            )
+            assertEquals(listOf(day), db.completionDao().observeDatesFor(3).first())
+            assertEquals(0, minimalTicks(db))
+            // Home sees them as full ticks, with a whole month of minimal ones to come.
+            val read = db.habitDao().observeDueOn(day).first().single { it.habit.id == 1L }
+            assertTrue(read.done)
+            assertEquals(false, read.minimal)
+            assertEquals(0, read.minimalUsed)
+
+            val settings = db.appSettingsDao().get()!!
+            assertEquals(ThemeMode.TOKYO_NIGHT, settings.themeMode)
+            assertEquals(HomeSort.OLDEST_FIRST, settings.homeSort)
             assertEquals(CURRENT_VERSION, db.openHelper.readableDatabase.version)
         }
     }
@@ -170,7 +231,7 @@ class MigrationTest {
 
     private companion object {
         const val NAME = "migration-test.db"
-        const val CURRENT_VERSION = 3
+        const val CURRENT_VERSION = 4
 
         val ROOM_MASTER = "CREATE TABLE IF NOT EXISTS room_master_table " +
             "(id INTEGER PRIMARY KEY,identity_hash TEXT)"
@@ -205,6 +266,20 @@ class MigrationTest {
             ROOM_MASTER,
             "INSERT OR REPLACE INTO room_master_table (id,identity_hash) " +
                 "VALUES(42, 'cc665dc272684d1fef2bf9f17ef25822')",
+        )
+
+        /** v3 exactly as `app/schemas/com.reevan.reevzhabitz.data.HabitDatabase/3.json` has it. */
+        val V3_SCHEMA = listOf(
+            "CREATE TABLE IF NOT EXISTS `habits` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`name` TEXT NOT NULL, `description` TEXT NOT NULL, `colorKey` TEXT NOT NULL, " +
+                "`iconKey` TEXT NOT NULL, `startDate` INTEGER NOT NULL, " +
+                "`createdAt` INTEGER NOT NULL, `deletedOn` INTEGER, " +
+                "`days` INTEGER NOT NULL DEFAULT 127, `homePosition` INTEGER NOT NULL DEFAULT 0)",
+            COMPLETIONS,
+            APP_SETTINGS,
+            ROOM_MASTER,
+            "INSERT OR REPLACE INTO room_master_table (id,identity_hash) " +
+                "VALUES(42, '41f1bae06d6e05e2d0204e48cce812e8')",
         )
     }
 }

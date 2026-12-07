@@ -43,7 +43,7 @@ import com.reevan.reevzhabitz.util.toDatePickerMillis
 import java.time.LocalDate
 
 /**
- * Add Habit: name, description, start date, colour and icon, then Create — which saves the habit
+ * Add Habit: name, description, minimal version, start date, colour and icon, then Create — which saves the habit
  * and returns to the Menu via [onCreated].
  *
  * The icon at the bottom left opens its Advanced options page ([onOpenOptions]; the weekdays the
@@ -62,6 +62,7 @@ fun AddHabitScreen(
 ) {
     val name = rememberTextFieldState()
     var description by rememberSaveable { mutableStateOf("") }
+    var minimalDescription by rememberSaveable { mutableStateOf("") }
     var colorKey by rememberSaveable { mutableStateOf<String?>(null) }
     var iconKey by rememberSaveable { mutableStateOf<String?>(null) }
     // The date the user picked, as an epoch day (Bundle-friendly), or null while they have not
@@ -77,6 +78,7 @@ fun AddHabitScreen(
     val draft = HabitDraft(
         name = name.text.toString(),
         description = description,
+        minimalDescription = minimalDescription,
         colorKey = colorKey,
         iconKey = iconKey,
         startDate = startDateFor(pickedStartEpochDay, today),
@@ -102,6 +104,8 @@ fun AddHabitScreen(
             name = name,
             description = description,
             onDescriptionChange = { description = it },
+            minimalDescription = minimalDescription,
+            onMinimalDescriptionChange = { minimalDescription = it },
             colorKey = colorKey,
             onColorChange = { colorKey = it },
             iconKey = iconKey,

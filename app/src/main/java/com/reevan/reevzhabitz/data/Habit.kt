@@ -43,4 +43,12 @@ data class Habit(
      */
     @ColumnInfo(defaultValue = "0")
     val homePosition: Int = 0,
+    /**
+     * Its minimal version: the least that still counts on a busy day, e.g. "2 pages" for "Read 10
+     * pages". Home's long-press "Minimal completion" ticks a day off in it (see [Completion]).
+     * Required for new habits; habits from before v4 have "" until it is added in Edit Habit, and
+     * can't be done minimally until then.
+     */
+    @ColumnInfo(defaultValue = "")
+    val minimalDescription: String = "",
 )

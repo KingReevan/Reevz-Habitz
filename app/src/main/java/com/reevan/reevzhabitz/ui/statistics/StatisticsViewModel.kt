@@ -68,9 +68,10 @@ class StatisticsViewModel(
     fun habitStats(habitId: Long): Flow<HabitStatsState?> =
         combine(
             habitDao.observeById(habitId),
-            completionDao.observeDatesFor(habitId),
+            completionDao.observeFor(habitId),
             today,
-        ) { habit, doneDays, day ->
+        ) { habit, ticks, day ->
+            val (minimalTicks, fullTicks) = ticks.partition { it.minimal }
             habit?.let {
                 HabitStatsState(
                     habit = it,
@@ -80,9 +81,10 @@ class StatisticsViewModel(
                             .atZone(ZoneId.systemDefault())
                             .toLocalDate(),
                         deletedOn = it.deletedOn,
-                        doneDays = doneDays,
+                        doneDays = fullTicks.map { tick -> tick.date },
                         today = day,
                         days = it.days,
+                        minimalDays = minimalTicks.map { tick -> tick.date },
                     ),
                 )
             }

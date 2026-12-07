@@ -25,7 +25,8 @@ class HabitHistoryTest {
         createdOn: LocalDate = startDate.minusDays(1),
         now: LocalDate = today,
         days: Set<DayOfWeek> = DayOfWeek.entries.toSet(),
-    ) = HabitHistory(startDate, createdOn, deletedOn, done, now, days)
+        minimal: List<LocalDate> = emptyList(),
+    ) = HabitHistory(startDate, createdOn, deletedOn, done, now, days, minimal)
 
     // October 2026 starts on a Thursday, so today (the 15th) is a Thursday.
     private val mondaysAndFridays = setOf(DayOfWeek.MONDAY, DayOfWeek.FRIDAY)
@@ -285,5 +286,73 @@ class HabitHistoryTest {
         // Started on Saturday the 10th; its first Friday is still to come.
         val h = history(done = emptyList(), startDate = d(10), days = setOf(DayOfWeek.FRIDAY))
         assertEquals(StatsSummary(0, 0, 0, 0), h.summary)
+    }
+
+    // ---- Minimal completion --------------------------------------------------------------
+
+    @Test
+    fun minimal_isItsOwnColour_onAnyDayItLands() {
+        val deleted = d(12)
+        val h = history(done = listOf(d(10)), minimal = listOf(d(11), d(15)))
+        assertEquals(DayStatus.DONE, h.statusOn(d(10)))
+        assertEquals(DayStatus.MINIMAL, h.statusOn(d(11)))
+        assertEquals(DayStatus.MINIMAL, h.statusOn(today))
+        assertEquals(DayStatus.MISSED, h.statusOn(d(9)))
+        // Done minimally on the day it was deleted: shown, like a full tick would be.
+        val gone = history(done = emptyList(), minimal = listOf(deleted), deletedOn = deleted)
+        assertEquals(DayStatus.MINIMAL, gone.statusOn(deleted))
+    }
+
+    @Test
+    fun minimal_addsToTheStreak_butNotToDaysDone() {
+        // Done 12 Oct, minimally 13 Oct, done 14 Oct: a three-day streak, 2 of 14 days done.
+        val h = history(done = listOf(d(12), d(14)), minimal = listOf(d(13)))
+        assertEquals(
+            StatsSummary(done = 2, due = 14, currentStreak = 3, longestStreak = 3, minimal = 1),
+            h.summary,
+        )
+    }
+
+    @Test
+    fun minimal_aloneKeepsAStreakGoing() {
+        val h = history(done = emptyList(), minimal = listOf(d(13), d(14)))
+        assertEquals(0, h.summary.done)
+        assertEquals(2, h.summary.currentStreak)
+        assertEquals(2, h.summary.minimal)
+    }
+
+    @Test
+    fun minimal_today_countsAsTickedToday() {
+        // An unticked today waits; one done minimally counts now, so the streak reaches it.
+        val h = history(done = listOf(d(14)), minimal = listOf(today))
+        assertEquals(
+            StatsSummary(done = 1, due = 15, currentStreak = 2, longestStreak = 2, minimal = 1),
+            h.summary,
+        )
+    }
+
+    @Test
+    fun minimal_onItsWeekdays_carriesTheStreakOverTheOffDays() {
+        // Mondays and Fridays: missed Fri 2, done Mon 5 and Fri 9, minimally Mon 12 — a streak
+        // of three, 2 of the 4 due days done.
+        val h = history(
+            done = listOf(d(5), d(9)),
+            minimal = listOf(d(12)),
+            days = mondaysAndFridays,
+        )
+        assertEquals(DayStatus.MINIMAL, h.statusOn(d(12)))
+        assertEquals(
+            StatsSummary(done = 2, due = 4, currentStreak = 3, longestStreak = 3, minimal = 1),
+            h.summary,
+        )
+    }
+
+    @Test
+    fun minimal_aDayInBothSets_countsAsFull() {
+        // Can't happen (one tick a day), but if it did the full tick wins.
+        val h = history(done = listOf(d(14)), minimal = listOf(d(14)))
+        assertEquals(DayStatus.DONE, h.statusOn(d(14)))
+        assertEquals(0, h.summary.minimal)
+        assertEquals(1, h.summary.done)
     }
 }

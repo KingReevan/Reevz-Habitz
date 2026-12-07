@@ -105,6 +105,33 @@ fun HabitDescriptionField(
 }
 
 /**
+ * The habit's minimal version: the least that still counts on a busy day. Home's long-press
+ * "Minimal completion" ticks a day off in it.
+ */
+@Composable
+fun HabitMinimalField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(MINIMAL_VERSION) },
+        supportingText = {
+            Text("The least that still counts on a busy day, e.g. 2 pages instead of 10.")
+        },
+        minLines = 1,
+        maxLines = 3,
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+        modifier = modifier.fillMaxWidth(),
+    )
+}
+
+/** The minimal version field's label. */
+const val MINIMAL_VERSION = "Minimal version"
+
+/**
  * A form section heading. [detail] sits beside it — the current choice, or a nudge when nothing
  * has been picked yet.
  */

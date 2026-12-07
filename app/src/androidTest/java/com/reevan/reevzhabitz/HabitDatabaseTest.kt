@@ -8,13 +8,16 @@ import com.reevan.reevzhabitz.data.Completion
 import com.reevan.reevzhabitz.data.Habit
 import com.reevan.reevzhabitz.data.HabitDatabase
 import com.reevan.reevzhabitz.data.HomeSort
+import com.reevan.reevzhabitz.data.MINIMAL_PER_MONTH
 import com.reevan.reevzhabitz.data.ThemeMode
 import com.reevan.reevzhabitz.ui.habitform.HabitEdits
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -294,11 +297,14 @@ class HabitDatabaseTest {
         ticked.forEach { db.completionDao().markDone(Completion(id, it)) }
         db.completionDao().markDone(Completion(other, day))
 
-        // Exactly what the Edit Habit editor saves: all four editable fields changed.
+        db.completionDao().markMinimal(id, day.plusDays(1))
+
+        // Exactly what the Edit Habit editor saves: every editable field changed.
         val stored = db.habitDao().getById(id)!!
         val edited = HabitEdits(
             name = "after the edit",
             description = "New description.",
+            minimalDescription = "A little.",
             colorKey = "green",
             iconKey = "coffee",
         ).applyTo(stored)
@@ -312,8 +318,16 @@ class HabitDatabaseTest {
         assertEquals(stored.startDate, after.startDate)
         assertEquals(stored.createdAt, after.createdAt)
         assertEquals(stored.deletedOn, after.deletedOn)
-        assertEquals(ticked.toSet(), db.completionDao().observeDatesFor(id).first().toSet())
-        assertEquals(ticked.size + 1, completionCount())
+        assertEquals("A little.", after.minimalDescription)
+        assertEquals(
+            (ticked + day.plusDays(1)).toSet(),
+            db.completionDao().observeDatesFor(id).first().toSet(),
+        )
+        assertEquals(
+            listOf(day.plusDays(1)),
+            db.completionDao().observeFor(id).first().filter { it.minimal }.map { it.date },
+        )
+        assertEquals(ticked.size + 2, completionCount())
     }
 
     private fun completionCount(): Int =
@@ -321,4 +335,70 @@ class HabitDatabaseTest {
             it.moveToFirst()
             it.getInt(0)
         }
+
+    // ---- Minimal completion ----------------------------------------------------------------
+
+    @Test
+    fun habit_roundTripsItsMinimalVersion() = runBlocking {
+        val id = db.habitDao().insert(habit().copy(minimalDescription = "Two pages."))
+        assertEquals("Two pages.", db.habitDao().getById(id)!!.minimalDescription)
+        assertEquals("", db.habitDao().getById(db.habitDao().insert(habit()))!!.minimalDescription)
+    }
+
+    @Test
+    fun markMinimal_fourEachMonth_perHabit_andTheFirstBringsFreshOnes() = runBlocking {
+        val read = db.habitDao().insert(habit("Read"))
+        val walk = db.habitDao().insert(habit("Walk"))
+        val october = (1..5).map { LocalDate.of(2026, 10, it) }
+
+        october.take(MINIMAL_PER_MONTH).forEach {
+            assertTrue("$it", db.completionDao().markMinimal(read, it))
+        }
+        // The fifth in October is refused, and leaves the day unticked.
+        assertFalse(db.completionDao().markMinimal(read, october[4]))
+        assertEquals(MINIMAL_PER_MONTH, completionCount())
+        // Each habit has its own four.
+        assertTrue(db.completionDao().markMinimal(walk, october[4]))
+        // A full tick is never limited.
+        db.completionDao().markDone(Completion(read, october[4]))
+        // November starts afresh; 31 October still counts as October.
+        assertFalse(db.completionDao().markMinimal(read, LocalDate.of(2026, 10, 31)))
+        assertTrue(db.completionDao().markMinimal(read, LocalDate.of(2026, 11, 1)))
+
+        // Unticking a minimal day gives it back to its month.
+        db.completionDao().markNotDone(read, october[0])
+        assertTrue(db.completionDao().markMinimal(read, LocalDate.of(2026, 10, 20)))
+    }
+
+    @Test
+    fun markMinimal_onADayAlreadyTicked_changesNothing() = runBlocking {
+        val id = db.habitDao().insert(habit())
+        db.completionDao().markDone(Completion(id, day))
+        assertFalse(db.completionDao().markMinimal(id, day))
+        assertEquals(listOf(Completion(id, day, minimal = false)), db.completionDao().observeFor(id).first())
+
+        // And a full tick on a day done minimally leaves it minimal.
+        assertTrue(db.completionDao().markMinimal(id, day.plusDays(1)))
+        db.completionDao().markDone(Completion(id, day.plusDays(1)))
+        assertTrue(db.completionDao().observeFor(id).first().single { it.date == day.plusDays(1) }.minimal)
+    }
+
+    @Test
+    fun observeDueOn_saysWhichAreMinimal_andCountsTheMonthsMinimalOnes() = runBlocking {
+        val read = db.habitDao().insert(habit("Read"))
+        val walk = db.habitDao().insert(habit("Walk"))
+        val today = LocalDate.of(2026, 10, 20)
+        db.completionDao().markMinimal(read, today)
+        db.completionDao().markMinimal(read, LocalDate.of(2026, 10, 1))
+        db.completionDao().markMinimal(read, LocalDate.of(2026, 9, 30))   // September's
+        db.completionDao().markDone(Completion(walk, today))
+
+        val due = db.habitDao().observeDueOn(today).first().associateBy { it.habit.id }
+        assertTrue(due.getValue(read).done)
+        assertTrue(due.getValue(read).minimal)
+        assertEquals(2, due.getValue(read).minimalUsed)
+        assertTrue(due.getValue(walk).done)
+        assertFalse(due.getValue(walk).minimal)
+        assertEquals(0, due.getValue(walk).minimalUsed)
+    }
 }

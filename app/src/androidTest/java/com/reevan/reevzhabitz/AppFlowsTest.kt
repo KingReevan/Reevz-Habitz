@@ -6,6 +6,9 @@ import android.os.Build
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
@@ -33,6 +36,7 @@ import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.longClick
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -41,6 +45,7 @@ import com.reevan.reevzhabitz.data.Completion
 import com.reevan.reevzhabitz.data.Habit
 import com.reevan.reevzhabitz.data.HabitDatabase
 import com.reevan.reevzhabitz.data.HomeSort
+import com.reevan.reevzhabitz.data.MINIMAL_PER_MONTH
 import com.reevan.reevzhabitz.data.ThemeMode
 import com.reevan.reevzhabitz.data.Weekdays
 import com.reevan.reevzhabitz.timer.ONE_MINUTE
@@ -50,6 +55,8 @@ import com.reevan.reevzhabitz.timer.TimerState
 import com.reevan.reevzhabitz.timer.formatTimer
 import com.reevan.reevzhabitz.timer.preset
 import com.reevan.reevzhabitz.ui.addhabit.ADVANCED_OPTIONS
+import com.reevan.reevzhabitz.ui.habitform.MINIMAL_VERSION
+import com.reevan.reevzhabitz.ui.home.MINIMAL_COMPLETION
 import com.reevan.reevzhabitz.ui.habitorder.MOVE_DOWN
 import com.reevan.reevzhabitz.ui.habitorder.MOVE_UP
 import com.reevan.reevzhabitz.ui.common.BREADCRUMBS_TAG
@@ -64,6 +71,8 @@ import org.junit.rules.ExternalResource
 import org.junit.runner.RunWith
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.YearMonth
+import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 
@@ -116,9 +125,11 @@ class AppFlowsTest {
         icon: String = "run",
         days: Set<DayOfWeek> = Weekdays.EveryDay,
         position: Int = 0,
+        minimal: String = "A little $name.",
     ) = Habit(
         name = name,
         description = "About $name.",
+        minimalDescription = minimal,
         colorKey = color,
         iconKey = icon,
         startDate = start,
@@ -137,8 +148,9 @@ class AppFlowsTest {
     private fun waitFor(timeoutMillis: Long = 10_000, condition: () -> Boolean) =
         rule.waitUntil(timeoutMillis) { condition() }
 
+    /** Where [text]'s node starts, even scrolled off screen (bounds would be clipped to it). */
     private fun top(text: String): Float =
-        rule.onNodeWithText(text).fetchSemanticsNode().boundsInRoot.top
+        rule.onNodeWithText(text).fetchSemanticsNode().positionInRoot.y
 
     /** The breadcrumb trail as shown, e.g. ["Home", "Menu", "Settings"]. */
     private fun crumbs(): List<String> {
@@ -184,6 +196,24 @@ class AppFlowsTest {
             "SELECT 1 FROM completions WHERE habitId = ? AND date = ?",
             arrayOf(id, day.toEpochDay()),
         ).use { it.moveToFirst() }
+
+    private fun isMinimal(id: Long, day: LocalDate = today): Boolean =
+        db.openHelper.readableDatabase.query(
+            "SELECT 1 FROM completions WHERE habitId = ? AND date = ? AND minimal = 1",
+            arrayOf(id, day.toEpochDay()),
+        ).use { it.moveToFirst() }
+
+    /** Holds a habit's card on Home, opening its menu. */
+    private fun hold(name: String) {
+        rule.onNodeWithText(name).performTouchInput { longClick() }
+    }
+
+    /** A check section showing a dash: done minimally. */
+    private val doneMinimally =
+        SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.Indeterminate)
+
+    private fun menuClosed() =
+        rule.onAllNodesWithText(MINIMAL_COMPLETION).fetchSemanticsNodes().isEmpty()
 
     // ---- Home --------------------------------------------------------------------------------
 
@@ -319,6 +349,143 @@ class AppFlowsTest {
         rule.onNodeWithContentDescription("Change sort", substring = true).assertDoesNotExist()
     }
 
+    // ---- Minimal completion ------------------------------------------------------------------
+
+    @Test
+    fun home_holdingAHabit_minimalCompletion_crossesItOffWithADash_untickGivesItBack() {
+        val (alpha, _) = insert(
+            habit("Alpha", position = 0, minimal = "Just a page."),
+            habit("Bravo", position = 1),
+        )
+        waitForText("Alpha")
+
+        hold("Alpha")
+        waitForText(MINIMAL_COMPLETION)
+        rule.onNodeWithText("Just a page.").assertIsDisplayed()
+        rule.onNodeWithText("$MINIMAL_PER_MONTH of $MINIMAL_PER_MONTH left this month").assertIsDisplayed()
+        rule.onNodeWithText(MINIMAL_COMPLETION).assertIsEnabled().performClick()
+
+        waitFor { isMinimal(alpha) }
+        waitFor { menuClosed() }
+        // Crossed off and sunk like any tick, with a dash in the box.
+        waitFor { runCatching { rule.onNodeWithContentDescription("Alpha").assert(doneMinimally) }.isSuccess }
+        waitFor { top("Alpha") > top("Bravo") }
+
+        // Holding it again: already done for today.
+        hold("Alpha")
+        waitForText("Done minimally today")
+        rule.onNodeWithText(MINIMAL_COMPLETION).assertIsNotEnabled()
+        Espresso.pressBack()
+        waitFor { menuClosed() }
+
+        // Unticking asks as usual, and gives this month's minimal completion back.
+        rule.onNodeWithContentDescription("Alpha").performClick()
+        waitForText("Mark as not done?")
+        rule.onNodeWithText(
+            "“Alpha” will go back to not done for today, and its minimal completion back to " +
+                "this month's.",
+        ).assertIsDisplayed()
+        rule.onNodeWithText("Confirm").performClick()
+        waitFor { !isDone(alpha) }
+        rule.onNodeWithContentDescription("Alpha").assertIsOff()
+        hold("Alpha")
+        waitForText("$MINIMAL_PER_MONTH of $MINIMAL_PER_MONTH left this month")
+    }
+
+    @Test
+    fun home_aFullyTickedHabit_isOfferedNoMinimalCompletion() {
+        val (id) = insert(habit("Full"), habit("Other"))
+        runBlocking { db.completionDao().markDone(Completion(id, today)) }
+        waitForText("Full")
+        waitFor { runCatching { rule.onNodeWithContentDescription("Full").assertIsOn() }.isSuccess }
+        hold("Full")
+        waitForText("Already done today")
+        rule.onNodeWithText(MINIMAL_COMPLETION).assertIsNotEnabled().performClick()
+        rule.waitForIdle()
+        assertFalse(isMinimal(id))
+    }
+
+    @Test
+    fun home_minimalCompletion_fourAMonth_thenSaysWhenMoreCome() {
+        val (id) = insert(habit("Busy Month"))
+        // This month's four already used, on days other than today.
+        val month = YearMonth.from(today)
+        runBlocking {
+            (1..month.lengthOfMonth()).map(month::atDay).filter { it != today }
+                .take(MINIMAL_PER_MONTH)
+                .forEach { assertTrue(db.completionDao().markMinimal(id, it)) }
+        }
+        waitForText("Busy Month")
+        hold("Busy Month")
+        val next = month.plusMonths(1).atDay(1)
+            .format(DateTimeFormatter.ofPattern("d MMMM", Locale.getDefault()))
+        waitForText("All $MINIMAL_PER_MONTH used this month. More on $next.")
+        rule.onNodeWithText(MINIMAL_COMPLETION).assertIsNotEnabled().performClick()
+        rule.waitForIdle()
+        assertFalse(isDone(id))
+    }
+
+    @Test
+    fun home_minimalMenuSurvivesRotation_andFinishingTheDayMinimallyStillCelebrates() {
+        val (id) = insert(habit("Turned"))
+        waitForText("Turned")
+        hold("Turned")
+        waitForText("$MINIMAL_PER_MONTH of $MINIMAL_PER_MONTH left this month")
+        rule.activityRule.scenario.recreate()
+        waitForText("$MINIMAL_PER_MONTH of $MINIMAL_PER_MONTH left this month")
+        rule.onNodeWithText(MINIMAL_COMPLETION).performClick()
+        waitFor { isMinimal(id) }
+        waitForText("Everything is complete. Fantastic!")
+    }
+
+    @Test
+    fun aHabitFromBeforeMinimalCompletion_saysToAddOne_andEditAsksForIt() {
+        val (id) = insert(habit("Old Habit", minimal = ""))
+        waitForText("Old Habit")
+        hold("Old Habit")
+        waitForText("Add a minimal version in Edit Habit first")
+        rule.onNodeWithText(MINIMAL_COMPLETION).assertIsNotEnabled()
+        Espresso.pressBack()
+        waitFor { menuClosed() }
+
+        openFromMenu("EDIT HABIT")
+        waitForText("Old Habit")
+        rule.onNodeWithText("Old Habit").performClick()
+        waitForText("Save")
+        rule.onNodeWithContentDescription("Green").performScrollTo().performClick()
+        rule.onNodeWithText("Save").assertIsNotEnabled()
+        rule.onNodeWithText(MINIMAL_VERSION).performScrollTo().performTextInput("Just start it.")
+        rule.onNodeWithText("Save").assertIsEnabled().performClick()
+        waitFor { runBlocking { db.habitDao().getById(id)!!.minimalDescription } == "Just start it." }
+        assertEquals("green", runBlocking { db.habitDao().getById(id)!!.colorKey })
+    }
+
+    @Test
+    fun statistics_aMinimalDayIsARing_inTheStreakButNotInDaysDone() {
+        val (id) = insert(habit("Partly", start = today.minusDays(2)))
+        val yesterday = today.minusDays(1)
+        runBlocking {
+            db.completionDao().markDone(Completion(id, today.minusDays(2)))
+            db.completionDao().markMinimal(id, yesterday)
+            db.completionDao().markDone(Completion(id, today))
+        }
+        openFromMenu("STATISTICS")
+        waitForText("Partly")
+        rule.onNodeWithText("Partly").performClick()
+        waitForCrumbs("Home", "Menu", "Statistics", "Stats")
+        rule.onNodeWithText("Partly").performClick()               // the strip
+        waitForText("Days done")
+        rule.onNodeWithText("2/3").assertIsDisplayed()
+        rule.onNodeWithText("Done minimally").assertIsDisplayed()
+        rule.onNodeWithText("1 day").assertIsDisplayed()
+        rule.onAllNodesWithText("3 days").assertCountEquals(2)    // current and longest streak
+
+        if (YearMonth.from(yesterday) != YearMonth.from(today)) {
+            rule.onNodeWithContentDescription("Previous month").performClick()
+        }
+        rule.onNodeWithContentDescription("${yesterday.dayOfMonth}, done minimally").assertExists()
+    }
+
     // ---- Navigation ------------------------------------------------------------------------
 
     @Test
@@ -418,8 +585,10 @@ class AppFlowsTest {
         val create = rule.onNodeWithText("Create")
         create.assertIsNotEnabled()
 
-        // Start From sits right under Description, above the tall colour and icon pickers.
-        assertTrue(top("Description") < top("Start from"))
+        // The minimal version follows Description; Start From comes next, above the tall colour
+        // and icon pickers.
+        assertTrue(top("Description") < top(MINIMAL_VERSION))
+        assertTrue(top(MINIMAL_VERSION) < top("Start from"))
         assertTrue(top("Start from") < top("Colour"))
         assertTrue(top("Colour") < top("Icon"))
 
@@ -427,9 +596,16 @@ class AppFlowsTest {
         create.assertIsNotEnabled()
         rule.onNodeWithText("Description").performTextInput("Eight glasses.")
         create.assertIsNotEnabled()
+        rule.onNodeWithText(MINIMAL_VERSION).performTextInput("Two glasses.")
+        create.assertIsNotEnabled()
         rule.onNodeWithContentDescription("Sky").performScrollTo().performClick()
         create.assertIsNotEnabled()
         rule.onNodeWithContentDescription("Water").performScrollTo().performClick()
+        create.assertIsEnabled()
+        // The minimal version is required too.
+        rule.onNodeWithText(MINIMAL_VERSION).performScrollTo().performTextClearance()
+        create.assertIsNotEnabled()
+        rule.onNodeWithText(MINIMAL_VERSION).performTextInput("Two glasses.")
         create.assertIsEnabled()
         // Shown capitalised as typed. Scrolled back into view: picking the icon scrolled past it.
         rule.onNodeWithText("Drink Water").performScrollTo().assertIsDisplayed()
@@ -438,6 +614,7 @@ class AppFlowsTest {
         waitForText("ADD HABIT")                                   // back on the Menu
         val saved = stored("Drink Water")!!
         assertEquals("Eight glasses.", saved.description)
+        assertEquals("Two glasses.", saved.minimalDescription)
         assertEquals("sky", saved.colorKey)
         assertEquals("water", saved.iconKey)
         assertEquals(today.plusDays(1), saved.startDate)
@@ -451,6 +628,7 @@ class AppFlowsTest {
         waitForText("Create")
         rule.onNodeWithText("Habit name").performTextInput("gym day")
         rule.onNodeWithText("Description").performTextInput("Legs.")
+        rule.onNodeWithText(MINIMAL_VERSION).performTextInput("Just squats.")
         rule.onNodeWithContentDescription("Sky").performScrollTo().performClick()
         rule.onNodeWithContentDescription("Water").performScrollTo().performClick()
 
@@ -498,6 +676,7 @@ class AppFlowsTest {
         waitForText("Create")
         rule.onNodeWithText("Habit name").performTextInput("daily")
         rule.onNodeWithText("Description").performTextInput("Every day.")
+        rule.onNodeWithText(MINIMAL_VERSION).performTextInput("Once.")
         rule.onNodeWithContentDescription("Sky").performScrollTo().performClick()
         rule.onNodeWithContentDescription("Water").performScrollTo().performClick()
         rule.onNodeWithText("Create").performClick()
@@ -511,6 +690,7 @@ class AppFlowsTest {
         waitForText("Create")
         rule.onNodeWithText("Habit name").performTextInput("only once")
         rule.onNodeWithText("Description").performTextInput("Just one.")
+        rule.onNodeWithText(MINIMAL_VERSION).performTextInput("Half of one.")
         rule.onNodeWithContentDescription("Sky").performScrollTo().performClick()
         rule.onNodeWithContentDescription("Water").performScrollTo().performClick()
 
@@ -535,6 +715,7 @@ class AppFlowsTest {
         waitForText("Create")
         rule.onNodeWithText("Habit name").performTextInput("rotated create")
         rule.onNodeWithText("Description").performTextInput("Mid-save rotation.")
+        rule.onNodeWithText(MINIMAL_VERSION).performTextInput("A turn.")
         rule.onNodeWithContentDescription("Sky").performScrollTo().performClick()
         rule.onNodeWithContentDescription("Water").performScrollTo().performClick()
 
@@ -786,6 +967,8 @@ class AppFlowsTest {
         rule.onNodeWithText("Habit name").performTextInput("after edit")
         rule.onNodeWithText("About Before Edit.").performTextClearance()
         rule.onNodeWithText("Description").performTextInput("Changed.")
+        rule.onNodeWithText("A little Before Edit.").performTextClearance()
+        rule.onNodeWithText(MINIMAL_VERSION).performTextInput("Changed a little.")
         rule.onNodeWithContentDescription("Green").performScrollTo().performClick()
         rule.onNodeWithContentDescription("Coffee").performScrollTo().performClick()
         rule.onNodeWithText("Save").performClick()
@@ -800,6 +983,7 @@ class AppFlowsTest {
 
         val saved = runBlocking { db.habitDao().getById(id)!! }
         assertEquals("After Edit", saved.name)
+        assertEquals("Changed a little.", saved.minimalDescription)
         assertEquals("green", saved.colorKey)
         assertEquals("coffee", saved.iconKey)
         assertEquals(today.minusDays(20), saved.startDate)
@@ -1014,6 +1198,7 @@ class AppFlowsTest {
         waitForText("Create")
         rule.onNodeWithText("Habit name").performTextInput("newcomer")
         rule.onNodeWithText("Description").performTextInput("Fresh.")
+        rule.onNodeWithText(MINIMAL_VERSION).performTextInput("Fresher.")
         rule.onNodeWithContentDescription("Sky").performScrollTo().performClick()
         rule.onNodeWithContentDescription("Water").performScrollTo().performClick()
         rule.onNodeWithText("Create").performClick()

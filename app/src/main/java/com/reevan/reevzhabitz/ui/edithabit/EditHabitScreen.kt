@@ -24,7 +24,7 @@ import com.reevan.reevzhabitz.ui.navigation.InterceptLeaving
 import com.reevan.reevzhabitz.ui.navigation.LeaveGuard
 
 /**
- * The editor for one habit: name, description, colour and icon, then Save — which stores the
+ * The editor for one habit: name, description, minimal version, colour and icon, then Save — which stores the
  * changes and returns to the list via [onDone].
  *
  * Leaving by any route — system back, the header arrow, or a breadcrumb — goes at once when
@@ -46,6 +46,7 @@ fun EditHabitScreen(
     // The edits. Saved so a rotation keeps them; filled from the stored habit once only.
     val name = rememberTextFieldState()
     var description by rememberSaveable { mutableStateOf("") }
+    var minimalDescription by rememberSaveable { mutableStateOf("") }
     var colorKey by rememberSaveable { mutableStateOf("") }
     var iconKey by rememberSaveable { mutableStateOf("") }
     var filled by rememberSaveable { mutableStateOf(false) }
@@ -65,6 +66,7 @@ fun EditHabitScreen(
         if (!filled) {
             name.setTextAndPlaceCursorAtEnd(habit.name)
             description = habit.description
+            minimalDescription = habit.minimalDescription
             colorKey = habit.colorKey
             iconKey = habit.iconKey
             filled = true
@@ -76,6 +78,7 @@ fun EditHabitScreen(
     val edits = HabitEdits(
         name = name.text.toString(),
         description = description,
+        minimalDescription = minimalDescription,
         colorKey = colorKey,
         iconKey = iconKey,
     )
@@ -95,6 +98,8 @@ fun EditHabitScreen(
             name = name,
             description = description,
             onDescriptionChange = { description = it },
+            minimalDescription = minimalDescription,
+            onMinimalDescriptionChange = { minimalDescription = it },
             colorKey = colorKey,
             onColorChange = { colorKey = it },
             iconKey = iconKey,

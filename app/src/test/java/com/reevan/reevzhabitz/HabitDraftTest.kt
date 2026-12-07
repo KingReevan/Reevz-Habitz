@@ -25,6 +25,7 @@ class HabitDraftTest {
     private val complete = HabitDraft(
         name = "  Drink Water ",
         description = " Eight glasses. ",
+        minimalDescription = " Two glasses. ",
         colorKey = "sky",
         iconKey = "water",
         startDate = today.plusDays(1),
@@ -35,6 +36,8 @@ class HabitDraftTest {
         assertTrue(complete.isComplete)
         assertFalse(complete.copy(description = "").isComplete)
         assertFalse(complete.copy(description = "  ").isComplete)
+        assertFalse(complete.copy(minimalDescription = "").isComplete)
+        assertFalse(complete.copy(minimalDescription = " \n ").isComplete)
         assertFalse(complete.copy(name = "   ").isComplete)
         assertFalse(complete.copy(colorKey = null).isComplete)
         assertFalse(complete.copy(iconKey = null).isComplete)
@@ -53,6 +56,7 @@ class HabitDraftTest {
         val habit = complete.toHabit(today, createdAt = 1234L)
         assertEquals("Drink Water", habit.name)
         assertEquals("Eight glasses.", habit.description)
+        assertEquals("Two glasses.", habit.minimalDescription)
         assertEquals("sky", habit.colorKey)
         assertEquals("water", habit.iconKey)
         assertEquals(today.plusDays(1), habit.startDate)

@@ -18,6 +18,7 @@ change → build/test → report). At the end of every phase, update "Current pr
 | + | Timer (added 2026-10-13) | Menu > Timer: Clock-style saved timers (cards), countdown that runs and rings in the background | ✅ |
 | + | Weekdays (added 2026-11-10) | Add Habit > Advanced options: pick the weekdays a habit is due on (schema v2) | ✅ |
 | + | Habit Order (added 2026-11-10) | Menu > Habit Order: drag habits into the order Home shows them; Home's sort button removed (schema v3) | ✅ |
+| + | Minimal completion (added 2026-12-07) | Hold a habit on Home > "Minimal completion": done minimally, 4 per habit per month; minimal version set in Add / Edit; green ring in Statistics, in the streak but not in Days done (schema v4) | ✅ |
 
 ---
 
@@ -72,10 +73,12 @@ habits
   deletedOn    INTEGER?  -- epoch day; null = active. Set = deleted but stats kept
   days         INTEGER   -- v2: weekdays due, mask Monday = 1 … Sunday = 64; default 127 = every day
   homePosition INTEGER   -- v3: place on Home from Habit Order, lowest first; new habits go on top
+  minimalDescription TEXT -- v4: the minimal version; required for new habits, "" on older ones
 
 completions                -- one row = "habit done on that day"
   habitId      INTEGER FK → habits.id ON DELETE CASCADE
   date         INTEGER   -- epoch day
+  minimal      INTEGER   -- v4: 1 = done minimally (max 4 per habit per calendar month); default 0
   PRIMARY KEY (habitId, date)
 
 app_settings               -- single row

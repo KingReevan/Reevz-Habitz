@@ -61,8 +61,8 @@ import java.time.format.TextStyle
 
 /**
  * One habit's statistics: a thin collapsible strip with its numbers, then a month calendar with
- * every day as a circle — green done, red missed, grey future (or after deletion), and a yellow
- * ring on today. Opens on the current month, or the deletion month for a deleted habit; pages one
+ * every day as a circle — green done, a green ring done minimally, red missed, grey future (or
+ * after deletion, or not one of its weekdays), and a yellow ring on today. Opens on the current month, or the deletion month for a deleted habit; pages one
  * month at a time with the year always shown.
  */
 @Composable
@@ -172,6 +172,7 @@ private fun StatsStrip(habit: Habit, summary: StatsSummary) {
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
             ) {
                 StatLine("Days done", "${summary.done}/${summary.due}")
+                StatLine("Done minimally", days(summary.minimal))
                 StatLine("Current streak", days(summary.currentStreak))
                 StatLine("Longest streak", days(summary.longestStreak))
             }
@@ -273,16 +274,20 @@ private fun DayCircle(day: LocalDate, history: HabitHistory) {
     val fill = when (status) {
         DayStatus.DONE -> colors.done
         DayStatus.MISSED -> colors.missed
+        // Hollow: only its green ring is drawn.
+        DayStatus.MINIMAL -> Color.Transparent
         DayStatus.FUTURE, DayStatus.NOT_SCHEDULED, DayStatus.AFTER_DELETION -> colors.future
     }
     val number = when (status) {
         DayStatus.FUTURE, DayStatus.NOT_SCHEDULED, DayStatus.AFTER_DELETION ->
             MaterialTheme.colorScheme.onSurfaceVariant
+        DayStatus.MINIMAL -> MaterialTheme.colorScheme.onSurface
         else -> readableOn(fill)
     }
     val isToday = day == history.today
     val statusLabel = when (status) {
         DayStatus.DONE -> "done"
+        DayStatus.MINIMAL -> "done minimally"
         DayStatus.MISSED -> "missed"
         DayStatus.FUTURE -> "upcoming"
         DayStatus.NOT_SCHEDULED -> "not one of its days"
@@ -299,6 +304,11 @@ private fun DayCircle(day: LocalDate, history: HabitHistory) {
                 else Modifier.padding(2.dp),
             )
             .background(fill, CircleShape)
+            .then(
+                // Done minimally: a green ring, the same green as done but not filled in.
+                if (status == DayStatus.MINIMAL) Modifier.border(3.dp, colors.done, CircleShape)
+                else Modifier,
+            )
             .semantics(mergeDescendants = true) {
                 contentDescription =
                     "${day.dayOfMonth}, $statusLabel" + if (isToday) ", today" else ""

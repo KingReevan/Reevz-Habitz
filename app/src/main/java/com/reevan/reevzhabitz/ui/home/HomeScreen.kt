@@ -22,6 +22,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -30,6 +32,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,9 +51,12 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.reevan.reevzhabitz.R
 import com.reevan.reevzhabitz.data.HabitOnDay
+import com.reevan.reevzhabitz.data.MINIMAL_PER_MONTH
+import com.reevan.reevzhabitz.ui.common.currentLocale
 import com.reevan.reevzhabitz.ui.common.HabitCard
 import com.reevan.reevzhabitz.ui.common.HabitCheckSection
 import com.reevan.reevzhabitz.ui.common.HabitCardDivider
@@ -61,6 +67,7 @@ import com.reevan.reevzhabitz.ui.theme.readableOn
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.time.format.DateTimeFormatter
 
 /**
  * Today's habits as a gapless stack of cards. To-do habits sit on top; ticking one crosses it out
@@ -68,12 +75,16 @@ import kotlinx.coroutines.launch
  * more costly tap. Ticking the last one plays a star, and a green card stays pinned at the bottom
  * for as long as every habit is done.
  *
+ * Holding a habit opens a menu with one item, "Minimal completion": it ticks the habit off in its
+ * minimal version (a dash in the box instead of a tick), up to [MINIMAL_PER_MONTH] times a month.
+ *
  * [state] is null until the first read, and nothing is drawn until then.
  */
 @Composable
 fun HomeScreen(
     state: HomeUiState?,
     onMarkDone: (habitId: Long) -> Unit,
+    onMarkMinimal: (habitId: Long) -> Unit,
     onMarkNotDone: (habitId: Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -92,6 +103,8 @@ fun HomeScreen(
     }
 
     var confirmingUndo by rememberSaveable { mutableStateOf<Long?>(null) }
+    // The habit whose long-press menu is open.
+    var menuFor by rememberSaveable { mutableStateOf<Long?>(null) }
     val allDone = isDayComplete(state.habits)
     // The pinned card's height, so the list can scroll its last habit clear of it.
     var cardHeight by remember { mutableIntStateOf(0) }
@@ -107,6 +120,8 @@ fun HomeScreen(
                 Column(Modifier.animateItem()) {
                     HabitRow(
                         item = item,
+                        option = minimalOption(item, state.today),
+                        menuOpen = menuFor == item.habit.id,
                         onCheck = {
                             if (item.done) {
                                 confirmingUndo = item.habit.id
@@ -114,6 +129,13 @@ fun HomeScreen(
                                 completion.ticked(item.habit.id)
                                 onMarkDone(item.habit.id)
                             }
+                        },
+                        onOpenMenu = { menuFor = item.habit.id },
+                        onCloseMenu = { menuFor = null },
+                        onMinimal = {
+                            menuFor = null
+                            completion.ticked(item.habit.id)
+                            onMarkMinimal(item.habit.id)
                         },
                     )
                     HabitCardDivider()
@@ -144,7 +166,14 @@ fun HomeScreen(
         AlertDialog(
             onDismissRequest = { confirmingUndo = null },
             title = { Text("Mark as not done?") },
-            text = { Text("“${undoing.habit.name}” will go back to not done for today.") },
+            text = {
+                val givesBack = if (undoing.minimal) {
+                    ", and its minimal completion back to this month's"
+                } else {
+                    ""
+                }
+                Text("“${undoing.habit.name}” will go back to not done for today$givesBack.")
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -161,29 +190,106 @@ fun HomeScreen(
 }
 
 @Composable
-private fun HabitRow(item: HabitOnDay, onCheck: () -> Unit) {
+private fun HabitRow(
+    item: HabitOnDay,
+    option: MinimalOption,
+    menuOpen: Boolean,
+    onCheck: () -> Unit,
+    onOpenMenu: () -> Unit,
+    onCloseMenu: () -> Unit,
+    onMinimal: () -> Unit,
+) {
     val color = HabitColors.forKey(item.habit.colorKey)
     val haptics = LocalHapticFeedback.current
-    HabitCard(
-        name = item.habit.name,
-        color = color,
-        icon = HabitIcons.forKey(item.habit.iconKey),
-        done = item.done,
-        trailing = {
-            // Only the check section ticks; the card body is not a target.
-            HabitCheckSection(
-                checked = item.done,
-                onCheckedChange = {
-                    // A firm "done" buzz when a habit is ticked. Unticking only opens the prompt.
-                    if (!item.done) haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                    onCheck()
-                },
-                label = item.habit.name,
-                // Only ever checked when done, so a checked box is always the done grey.
-                checkedColor = HabitzTheme.colors.doneHabit,
-            )
-        },
-    )
+    // Where the finger was, so the menu opens beside it rather than at the card's left edge.
+    var pressX by remember { mutableFloatStateOf(0f) }
+    Box {
+        HabitCard(
+            name = item.habit.name,
+            color = color,
+            icon = HabitIcons.forKey(item.habit.iconKey),
+            done = item.done,
+            onLongPress = { at ->
+                pressX = at.x
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                onOpenMenu()
+            },
+            longPressLabel = MINIMAL_COMPLETION,
+            trailing = {
+                // Only the check section ticks; tapping the card body does nothing.
+                HabitCheckSection(
+                    checked = item.done,
+                    onCheckedChange = {
+                        // A firm "done" buzz when a habit is ticked. Unticking only opens the prompt.
+                        if (!item.done) haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                        onCheck()
+                    },
+                    label = item.habit.name,
+                    // Only ever checked when done, so a checked box is always the done grey.
+                    checkedColor = HabitzTheme.colors.doneHabit,
+                    partial = item.minimal,
+                )
+            },
+        )
+        MinimalMenu(
+            expanded = menuOpen,
+            option = option,
+            minimalVersion = item.habit.minimalDescription,
+            offset = DpOffset(with(LocalDensity.current) { pressX.toDp() }, 0.dp),
+            onDismiss = onCloseMenu,
+            onMinimal = {
+                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                onMinimal()
+            },
+        )
+    }
+}
+
+/**
+ * The long-press menu: "Minimal completion" with the habit's minimal version under it, then a line
+ * saying how many are left this month — or, when it can't be used, why not.
+ */
+@Composable
+private fun MinimalMenu(
+    expanded: Boolean,
+    option: MinimalOption,
+    minimalVersion: String,
+    offset: DpOffset,
+    onDismiss: () -> Unit,
+    onMinimal: () -> Unit,
+) {
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss, offset = offset) {
+        DropdownMenuItem(
+            text = {
+                Column(Modifier.padding(vertical = 8.dp)) {
+                    Text(MINIMAL_COMPLETION, style = MaterialTheme.typography.titleSmall)
+                    if (minimalVersion.isNotBlank()) {
+                        Text(minimalVersion, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            },
+            onClick = onMinimal,
+            enabled = option is MinimalOption.Available,
+        )
+        Text(
+            text = minimalStatus(option),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 8.dp),
+        )
+    }
+}
+
+@Composable
+private fun minimalStatus(option: MinimalOption): String = when (option) {
+    is MinimalOption.Available -> "${option.left} of $MINIMAL_PER_MONTH left this month"
+    MinimalOption.DoneToday -> "Already done today"
+    MinimalOption.DoneMinimallyToday -> "Done minimally today"
+    MinimalOption.NoMinimalVersion -> "Add a minimal version in Edit Habit first"
+    is MinimalOption.NoneLeft -> {
+        val date = option.freshOn.format(DateTimeFormatter.ofPattern("d MMMM", currentLocale()))
+        "All $MINIMAL_PER_MONTH used this month. More on $date."
+    }
 }
 
 /**

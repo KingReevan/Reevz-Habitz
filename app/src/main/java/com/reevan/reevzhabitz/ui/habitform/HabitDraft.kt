@@ -9,25 +9,28 @@ import java.time.LocalDate
 /**
  * What the Add Habit form has collected so far. Nullable fields are ones the user hasn't picked.
  *
- * Every field is required and nothing is preselected — the user assigns colour and icon
+ * Every field is required — the [minimalDescription] (the habit's minimal version) too — and
+ * nothing is preselected — the user assigns colour and icon
  * themselves. Start date is the exception: it defaults to tomorrow, as the spec asks. So are the
  * [days] from Advanced options: every day, unless the user picks some; at least one is needed.
  */
 data class HabitDraft(
     val name: String,
     val description: String,
+    val minimalDescription: String,
     val colorKey: String?,
     val iconKey: String?,
     val startDate: LocalDate,
     val days: Set<DayOfWeek> = Weekdays.EveryDay,
 ) {
     val isComplete: Boolean
-        get() = name.isNotBlank() && description.isNotBlank() && colorKey != null &&
-            iconKey != null && days.isNotEmpty()
+        get() = name.isNotBlank() && description.isNotBlank() &&
+            minimalDescription.isNotBlank() && colorKey != null && iconKey != null &&
+            days.isNotEmpty()
 
     /**
      * The habit to store. The name is trimmed and gets the same word capitalisation the name field
-     * displays (the field only displays it; see HabitNameField). The description is trimmed. A
+     * displays (the field only displays it; see HabitNameField). The descriptions are trimmed. A
      * start date that has slipped into the past — the form was left open across midnight — moves
      * up to [today], since a habit can't start before it was created.
      */
@@ -36,6 +39,7 @@ data class HabitDraft(
         return Habit(
             name = capitalizeWords(name.trim()),
             description = description.trim(),
+            minimalDescription = minimalDescription.trim(),
             colorKey = colorKey!!,
             iconKey = iconKey!!,
             startDate = maxOf(startDate, today),

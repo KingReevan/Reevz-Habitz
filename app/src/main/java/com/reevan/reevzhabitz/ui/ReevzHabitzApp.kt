@@ -136,6 +136,7 @@ fun ReevzHabitzApp(openTimerRequests: Int = 0) {
                 Destination.Home -> HomeScreen(
                     state = homeState,
                     onMarkDone = home::markDone,
+                    onMarkMinimal = home::markMinimal,
                     onMarkNotDone = home::markNotDone,
                 )
                 Destination.Menu -> MenuScreen(onOpen = navigate)

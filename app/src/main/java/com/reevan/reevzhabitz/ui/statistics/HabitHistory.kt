@@ -10,6 +10,9 @@ enum class DayStatus {
     /** Ticked that day. Green. */
     DONE,
 
+    /** Done that day in its minimal version only. A green ring. */
+    MINIMAL,
+
     /** Not ticked — including days before the habit started, and today until it is ticked. Red. */
     MISSED,
 
@@ -23,12 +26,16 @@ enum class DayStatus {
     AFTER_DELETION,
 }
 
-/** The strip's three numbers. [done] out of [due] reads as e.g. "50/65". */
+/**
+ * The strip's numbers. [done] out of [due] reads as e.g. "50/65"; [done] counts full completions
+ * only, and [minimal] the days done minimally.
+ */
 data class StatsSummary(
     val done: Int,
     val due: Int,
     val currentStreak: Int,
     val longestStreak: Int,
+    val minimal: Int = 0,
 )
 
 /**
@@ -47,6 +54,9 @@ data class StatsSummary(
  *   shows an unticked today as red.
  * - For a deleted habit, everything after [deletedOn] is grey and counts for nothing; the deletion
  *   day itself counts only if ticked. Its numbers are frozen as they stood when it was deleted.
+ * - A day done minimally ([minimalDays]) is due and ticked: it keeps the streak going and adds one
+ *   to it like a full tick, but it isn't a full completion, so it doesn't count in "done" — it is
+ *   counted on its own in [StatsSummary.minimal].
  */
 class HabitHistory(
     val startDate: LocalDate,
@@ -57,8 +67,14 @@ class HabitHistory(
     val today: LocalDate,
     /** The weekdays it is due on. */
     val days: Set<DayOfWeek> = Weekdays.EveryDay,
+    /** Days done in the habit's minimal version only; not also in [doneDays]. */
+    minimalDays: Collection<LocalDate> = emptyList(),
 ) {
     private val done: Set<LocalDate> = doneDays.toHashSet()
+    private val minimal: Set<LocalDate> = minimalDays.toHashSet() - done
+
+    /** Ticked that day, fully or minimally. */
+    private fun ticked(day: LocalDate): Boolean = day in done || day in minimal
 
     /** The open day: today, or the deletion day for a deleted habit. */
     private val openDay: LocalDate = deletedOn ?: today
@@ -70,6 +86,7 @@ class HabitHistory(
         day.isAfter(today) -> DayStatus.FUTURE
         deletedOn != null && day.isAfter(deletedOn) -> DayStatus.AFTER_DELETION
         day in done -> DayStatus.DONE
+        day in minimal -> DayStatus.MINIMAL
         day == deletedOn -> DayStatus.AFTER_DELETION
         !isDue(day) -> DayStatus.NOT_SCHEDULED
         else -> DayStatus.MISSED
@@ -80,13 +97,14 @@ class HabitHistory(
     val summary: StatsSummary by lazy { computeSummary() }
 
     private fun computeSummary(): StatsSummary {
-        val openDayCounts = !openDay.isBefore(startDate) && isDue(openDay) && openDay in done
+        val openDayCounts = !openDay.isBefore(startDate) && isDue(openDay) && ticked(openDay)
         // The last day that counts towards the numbers.
         val lastCounted = if (openDayCounts) openDay else lastSettledDay
         if (lastCounted.isBefore(startDate)) return StatsSummary(0, 0, 0, 0)
 
         var due = 0
         var doneCount = 0
+        var minimalCount = 0
         var run = 0
         var longest = 0
         var day = startDate
@@ -96,8 +114,8 @@ class HabitHistory(
                 continue
             }
             due++
-            if (day in done) {
-                doneCount++
+            if (ticked(day)) {
+                if (day in done) doneCount++ else minimalCount++
                 run++
                 if (run > longest) longest = run
             } else {
@@ -106,7 +124,13 @@ class HabitHistory(
             day = day.plusDays(1)
         }
         // The loop ends on lastCounted, so the run still open there is the current streak.
-        return StatsSummary(done = doneCount, due = due, currentStreak = run, longestStreak = longest)
+        return StatsSummary(
+            done = doneCount,
+            due = due,
+            currentStreak = run,
+            longestStreak = longest,
+            minimal = minimalCount,
+        )
     }
 
     /** The earliest month the calendar pages back to: whichever came first, creation or start. */

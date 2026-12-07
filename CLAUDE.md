@@ -68,12 +68,14 @@ Windows / PowerShell (primary shell here):
 Instrumented tests (`connectedDebugAndroidTest`) need a running emulator or device; don't assume one
 is attached. They are:
 - `HabitDatabaseTest` — DAO queries against an in-memory database.
-- `MigrationTest` — builds v1 and v2 database files (SQL copied from `1.json` / `2.json`) and
-  opens them through the app's real migrations, checking every habit, tick and setting survives
-  and Home's order stays put. Extend it with each new schema version.
+- `MigrationTest` — builds v1, v2 and v3 database files (SQL copied from `1.json` – `3.json`)
+  and opens them through the app's real migrations, checking every habit, tick and setting
+  survives, Home's order stays put and every old tick stays a full one. Extend it with each new
+  schema version.
 - `TimesUpActivityTest` — the "Time's up" page shown over the lock screen when a timer rings.
 - `AppFlowsTest` — end-to-end flows through the real Activity and **the real database, which it
-  wipes before every test**: Home ticking/order, navigation, Add (validation, capitalisation,
+  wipes before every test**: Home ticking/order, minimal completion (hold → menu, dash,
+  4-a-month limit, old habits without a minimal version), navigation, Add (validation, capitalisation,
   double tap), Remove (keep / delete stats), Edit (save, discard, double tap), Statistics (sections,
   numbers), Habit Order (move by drag and by accessibility action, save, discard), Settings
   (theme, clear deleted stats), Timer (keypad, pause/resume, ringing, opening
@@ -133,10 +135,13 @@ Add a flow test here when adding or changing a user-facing flow.
 All eight phases of `docs/PLAN.md` are done: every screen in `docs/SPEC.md` is built and on the phone. Single Gradle module `:app`, package `com.reevan.reevzhabitz`.
 Target device is a **Nothing Phone (2a) on Android 15 (API 35)**, adb serial `00050146M001006`; `minSdk 26` / `targetSdk 37`.
 
-- `data/` — Room schema v3: `habits` (soft delete via `deletedOn`; `days` = the weekdays it is
+- `data/` — Room schema v4: `habits` (soft delete via `deletedOn`; `days` = the weekdays it is
   due on, a 7-bit mask via `data/Weekdays`, Monday = 1 … Sunday = 64, default 127 = every day;
-  `homePosition` = its place on Home, from Habit Order),
-  `completions` (one row per habit per day done, cascades on hard delete), `app_settings`
+  `homePosition` = its place on Home, from Habit Order; `minimalDescription` = its minimal
+  version, "" on habits from before v4),
+  `completions` (one row per habit per day done, cascades on hard delete; `minimal` = done only
+  minimally, at most `MINIMAL_PER_MONTH` (4) per habit per calendar month, enforced in
+  `CompletionDao.markMinimal`), `app_settings`
   (theme). Dates are `LocalDate` stored as epoch days (`Converters`). DAOs hold only basic reads/writes; screen-specific queries
   are added by the phase that needs them.
 - `util/TodayClock` — the single source of "today". Ticks at local midnight; MainActivity restarts
@@ -149,6 +154,8 @@ Target device is a **Nothing Phone (2a) on Android 15 (API 35)**, adb serial `00
 - `ui/settings/SettingsScreen` — theme picker (radio rows with a swatch per theme).
 - `ui/common/HabitCard` — the shared habit card (coloured edge + white icon, name in the habit
   colour, optional description, trailing slot) and `HabitCardDivider`. Every list of habits uses it.
+  Its optional `onLongPress` covers the edge and text but never the trailing slot: a long press
+  there would also fire the check section's tap on release.
 - `ui/common/SameHeightCards` — the Statistics, Edit Habit and Remove Habit lists make every card
   (marked `Modifier.sameHeightCard()`) as tall as the tallest, so one- and two-line descriptions
   look alike. Not lazy — it needs the tallest card before placing any; scroll it with
@@ -164,7 +171,8 @@ Target device is a **Nothing Phone (2a) on Android 15 (API 35)**, adb serial `00
   every theme and habit colour — run it after touching any colour.
 - Home and Remove tick with `HabitCheckSection` (in `HabitCard.kt`): a full-height, separately
   shaded block at the card's right end, the whole block being the tap target. Use it for any
-  card checkbox rather than a bare `Checkbox`.
+  card checkbox rather than a bare `Checkbox`. `partial` (done minimally) draws a dash — a
+  tri-state checkbox, read out as "done minimally".
 - Accessibility: Home and Remove check sections carry the habit name as their content description;
   headers and buttons use minimum (not fixed) heights so large system fonts don't clip.
 - `MainActivity` holds the first frame until settings load (no flash of the wrong theme) and sets
@@ -192,6 +200,13 @@ Target device is a **Nothing Phone (2a) on Android 15 (API 35)**, adb serial `00
   any more. Only the checkbox ticks; unticking asks first. A ticked habit is struck through and its
   edge, name and checkbox fade to the theme's `HabitzTheme.colors.doneHabit` grey (contrast pinned
   by `ThemeColorsTest`).
+- Minimal completion (spec: Home → Minimal completion): holding a habit's card on Home opens a
+  `DropdownMenu` with one item, "Minimal completion" (its minimal version under it, then how many
+  of the month's 4 are left, or why it is greyed out). What the menu offers is the pure
+  `minimalOption` (`ui/home/MinimalCompletion.kt`, pinned by `MinimalOptionTest`); the limit itself
+  is enforced again in the database transaction, so a double tap can't exceed it. Home's query
+  carries `minimal` and `minimalUsed` (this month's count) per habit. Unticking deletes the row,
+  which gives the minimal completion back.
 - Finishing the day (spec: Home → "All done for the day"): ticking the last habit pops a gold star
   (`HabitzTheme.colors.star`) with a firmer buzz; a green card (`colors.done`) stays pinned at the
   bottom while `isDayComplete`. Whether a *tick* finished the day is decided by the pure
@@ -199,7 +214,8 @@ Target device is a **Nothing Phone (2a) on Android 15 (API 35)**, adb serial `00
   tap time — ticks arrive from the database a moment later and two quick taps can land together.
 - `app_settings` is written with per-column UPDATEs (`setThemeMode`), never by
   rewriting the row, so two screens can't overwrite each other's preference.
-- Every Add Habit field is required (name, description, colour, icon); nothing is preselected.
+- Every Add Habit field is required (name, description, minimal version, colour, icon); nothing
+  is preselected. Edit requires the minimal version too, so an old habit's first edit asks for one.
   Start From defaults to tomorrow.
 - "Today" also restarts on clock / time zone / date change broadcasts (`util/clockChanges`), because
   the midnight delay counts elapsed time and can't see the wall clock jump.
@@ -222,7 +238,7 @@ Target device is a **Nothing Phone (2a) on Android 15 (API 35)**, adb serial `00
   every soft-deleted habit and its completions after a counted warning. This and Remove without
   stats are the only user-data deletes in the app.
 - `ui/edithabit/` — Edit Habit: list (active incl. not started, the lists' sort, via the shared
-  `ui/common/activeHabitsInListOrder`) → editor for name/description/colour/icon only. Save is
+  `ui/common/activeHabitsInListOrder`) → editor for name/description/minimal version/colour/icon only. Save is
   enabled only for a real, complete change (`HabitEdits.changes`, normalised like Add). Back with
   changes asks "Discard changes?". The editor is `key`ed by habit id in the shell.
 - **One-shot actions (Create, Save, Remove) use `ui/common/Submission`.** The ViewModel owns a
@@ -249,7 +265,8 @@ Target device is a **Nothing Phone (2a) on Android 15 (API 35)**, adb serial `00
   **All rules live in the pure `HabitHistory`** (day colours, numbers, paging range) and are pinned
   by `HabitHistoryTest` — change rules there, not in the UI. In short: due on its weekdays from
   Start From (other weekdays grey, `NOT_SCHEDULED`, counting for nothing and never breaking a
-  streak); earlier due days red but uncounted; today/deletion day count only once ticked (streak survives
+  streak); a day done minimally is `MINIMAL` (a hollow green ring), adds to the streak but not to
+  X in X/Y (counted on its own as "Done minimally"); earlier due days red but uncounted; today/deletion day count only once ticked (streak survives
   an unticked today); after deletion grey. Opens on the current month (deletion month if deleted);
   pages from the creation month. Day numbers pick black/white by best contrast.
 - Timer (Menu > Timer, spec: Menu Screen → Timer) — Google Clock-style. Saved timers are cards
@@ -291,7 +308,8 @@ Generated assets — edit the script, not the output:
 **Schema v1 has been on the phone since 2026-10-03 and is frozen.** Every schema change from now
 on is a version bump plus a migration (`@AutoMigration` where additive). Never edit v1 in place.
 v2 (`habits.days`) and v3 (`habits.homePosition`; `SeedHomePositions` numbers habits in the
-order Home showed) went onto the phone on 2026-11-10; both are frozen the same way.
+order Home showed) went onto the phone on 2026-11-10, and v4 (`habits.minimalDescription`,
+`completions.minimal`) on 2026-12-07; all are frozen the same way.
 Before any `connectedAndroidTest` on the phone, back up its database (see Data guidelines) — the
 test run uninstalls the app and deletes it. Run instrumented tests on the emulator only: **when
 the phone is plugged in, set `ANDROID_SERIAL=emulator-5554` first**, or Gradle runs them on every
