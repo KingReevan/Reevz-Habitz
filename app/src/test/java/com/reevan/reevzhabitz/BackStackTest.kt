@@ -111,11 +111,24 @@ class BackStackTest {
     }
 
     @Test
-    fun menuEntries_areTheSevenSectionsInSpecOrder() {
+    fun statisticsToggle_swapsInPlace_soBackSkipsIt() {
+        val habits = listOf(Destination.Home, Destination.Menu, Destination.StatisticsList)
+        val categories =
+            habits.replaceTop(Destination.StatisticsList, Destination.StatisticsCategories)
+        assertEquals(listOf("Home", "Menu", "Statistics"), categories.breadcrumbs())
+        assertEquals(listOf(Destination.Home, Destination.Menu), categories.pop())
+        assertEquals(
+            habits,
+            categories.replaceTop(Destination.StatisticsCategories, Destination.StatisticsList),
+        )
+    }
+
+    @Test
+    fun menuEntries_areTheEightSectionsInSpecOrder() {
         assertEquals(
             listOf(
-                "Add Habit", "Remove Habit", "Edit Habit", "Habit Order", "Statistics", "Settings",
-                "Timer",
+                "Add Habit", "Remove Habit", "Edit Habit", "Habit Order", "Categories",
+                "Statistics", "Settings", "Timer",
             ),
             Destination.menuEntries.map { it.label },
         )
@@ -138,6 +151,11 @@ class BackStackTest {
             Destination.SavedTimer(25 * 60_000),
             Destination.EditHabit(42),
             Destination.HabitStatistics(7),
+            Destination.Categories,
+            Destination.NewCategory,
+            Destination.StatisticsCategories,
+            Destination.EditCategory(3),
+            Destination.CategoryStatistics(3),
         )
         all.forEach { assertEquals(it, Destination.fromRoute(it.route)) }
         assertEquals(all.size, all.map { it.route }.toSet().size)
@@ -145,7 +163,10 @@ class BackStackTest {
 
     @Test
     fun fromRoute_rejectsGarbage() {
-        listOf("", "nope", "edit/", "edit/abc", "stats/1/2", "home/3", "timer/0", "timer/abc")
+        listOf(
+            "", "nope", "edit/", "edit/abc", "stats/1/2", "home/3", "timer/0", "timer/abc",
+            "categories/", "categories/old", "category-stats/x",
+        )
             .forEach { route ->
                 assertThrows(IllegalArgumentException::class.java) { Destination.fromRoute(route) }
             }

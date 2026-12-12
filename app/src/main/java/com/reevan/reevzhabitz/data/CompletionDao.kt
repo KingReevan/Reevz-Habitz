@@ -50,4 +50,12 @@ interface CompletionDao {
     /** Every tick of [habitId], each saying whether it was minimal — its history, for Statistics. */
     @Query("SELECT * FROM completions WHERE habitId = :habitId")
     fun observeFor(habitId: Long): Flow<List<Completion>>
+
+    /** Every tick of every habit in the category, removed habits included. */
+    @Query(
+        "SELECT completions.* FROM completions " +
+            "INNER JOIN habits ON habits.id = completions.habitId " +
+            "WHERE habits.categoryId = :categoryId",
+    )
+    fun observeForCategory(categoryId: Long): Flow<List<Completion>>
 }

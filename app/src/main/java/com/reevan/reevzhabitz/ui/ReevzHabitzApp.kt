@@ -25,6 +25,9 @@ import com.reevan.reevzhabitz.R
 import com.reevan.reevzhabitz.timer.TimerController
 import com.reevan.reevzhabitz.timer.preset
 import com.reevan.reevzhabitz.ui.addhabit.AddHabitScreen
+import com.reevan.reevzhabitz.ui.categories.CategoriesScreen
+import com.reevan.reevzhabitz.ui.categories.EditCategoryScreen
+import com.reevan.reevzhabitz.ui.categories.NewCategoryScreen
 import com.reevan.reevzhabitz.ui.common.BreadcrumbHeader
 import com.reevan.reevzhabitz.ui.common.DateHeader
 import com.reevan.reevzhabitz.ui.edithabit.EditHabitListScreen
@@ -46,6 +49,7 @@ import com.reevan.reevzhabitz.ui.navigation.replaceTop
 import com.reevan.reevzhabitz.ui.navigation.timerBackStack
 import com.reevan.reevzhabitz.ui.removehabit.RemoveHabitScreen
 import com.reevan.reevzhabitz.ui.settings.SettingsScreen
+import com.reevan.reevzhabitz.ui.statistics.CategoryStatisticsScreen
 import com.reevan.reevzhabitz.ui.statistics.HabitStatisticsScreen
 import com.reevan.reevzhabitz.ui.statistics.StatisticsListScreen
 import com.reevan.reevzhabitz.ui.timer.NewTimerScreen
@@ -164,11 +168,47 @@ fun ReevzHabitzApp(openTimerRequests: Int = 0) {
                         onDone = finish(current),
                     )
                 }
-                Destination.StatisticsList -> StatisticsListScreen(
+                // One call for both sides of its Habits / Categories toggle, which swaps one for
+                // the other on top of the stack rather than adding a step for Back.
+                Destination.StatisticsList,
+                Destination.StatisticsCategories,
+                -> StatisticsListScreen(
+                    showCategories = current == Destination.StatisticsCategories,
+                    onShowCategories = { categories ->
+                        val side = if (categories) {
+                            Destination.StatisticsCategories
+                        } else {
+                            Destination.StatisticsList
+                        }
+                        backStack = backStack.replaceTop(current, side)
+                    },
                     onOpen = { navigate(Destination.HabitStatistics(it)) },
+                    onOpenCategory = { navigate(Destination.CategoryStatistics(it)) },
                 )
                 is Destination.HabitStatistics -> key(current.habitId) {
                     HabitStatisticsScreen(habitId = current.habitId, onGone = finish(current))
+                }
+                is Destination.CategoryStatistics -> key("category", current.categoryId) {
+                    CategoryStatisticsScreen(
+                        categoryId = current.categoryId,
+                        onGone = finish(current),
+                    )
+                }
+                Destination.Categories -> CategoriesScreen(
+                    onOpen = { navigate(Destination.EditCategory(it)) },
+                    onNew = { navigate(Destination.NewCategory) },
+                )
+                Destination.NewCategory -> NewCategoryScreen(
+                    onCreated = finish(Destination.NewCategory),
+                )
+                // Keyed by category, so one category's unsaved edits never carry into another's.
+                is Destination.EditCategory -> key("category", current.categoryId) {
+                    EditCategoryScreen(
+                        categoryId = current.categoryId,
+                        leaveGuard = leaveGuard,
+                        onLeave = commitLeave,
+                        onDone = finish(current),
+                    )
                 }
                 Destination.Settings -> SettingsScreen()
                 Destination.HabitOrder -> HabitOrderScreen(

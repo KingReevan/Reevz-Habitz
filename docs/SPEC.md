@@ -69,6 +69,8 @@ Sometimes I may not be able to fully complete a habit due to a lack of time or a
 - Finishing the day with minimal completions still counts as finishing the day (star and green card).
 - In Statistics, minimal completions don't break the streak (they add to it like a full day), but they don't count as a full completion (see Statistics).
 
+> **Added 2026-12-12 — categories** (see Menu Screen → Categories): when the held habit is in a category, the menu shows that category at the top (its icon and name, in its colour), with the menu items under it. A habit with no category shows no heading.
+
 ---
 ## Menu Screen
 
@@ -81,6 +83,8 @@ The user will arrive at the menu screen when they click on the Menu icon on the 
 5. `Statistics`
 6. `Settings`
 7. `Timer`
+
+> **Added 2026-12-12:** an eighth button, `Categories`, right after `Habit Order` (see Categories below).
 
 The header of the menu screen will just have a arrow on the left most side that when clicked will return the user back to the Home screen. Put breadcrumb next to the arrow so that user knows where they have navigated (it will look like `Home > Menu`).
 
@@ -109,6 +113,18 @@ I want to be able to perform my habits in a certain order whenever possible. So 
 - This only affects the order on the Home screen, nothing else. Completed habits still sink to the bottom of Home (in this order too). A newly added habit goes at the top.
 - The sort icon on Home's header is gone. Edit Habit, Remove Habit and Statistics keep the order they had (the sort last picked).
 
+### Categories
+
+I want each habit to come under a category, for example 15 push-ups → Muscle Building, walking for 12 minutes → Cardio, reading → General Knowledge, watching a Karpathy video → General Tech Knowledge, researching improvements in systems → Company Tech Knowledge (`Home > Menu > Categories`):
+
+- A category has a **name, a colour and an icon** (picked like a habit's) and looks like a habit card. Names are unique (ignoring capitals) and capitalised like habit names.
+- Each habit is in **at most one** category; a habit can be in none, and a category can have no habits.
+- The Categories screen lists every category (A to Z) with how many habits are in it, and 'New category' at the bottom right.
+- New category, and a category's own page (tap it): name, the habits in it (tick them, like Remove Habit's cards; a habit already in another category says so, and ticking it moves it here), colour and icon. 'Create' / 'Save' at the bottom right; leaving a category's page with unsaved changes asks first.
+- A category's page has 'Delete' at the bottom left. It asks first; its habits stay, with no category, and keep all their stats.
+- A habit's category can also be picked in Add Habit and Edit Habit (an optional 'Category' field).
+- In Statistics, each category with any history has its own page (see Statistics).
+
 ---
 ## Add Habit Screen
 
@@ -122,6 +138,8 @@ The screen will look like a form with just Five inputs to be taken from the user
 5. Start From - The date when the habit will start showing in the home screen. By default, it shows the next day (tomorrow). User cannot select any past dates. This will be a calendar date selection (Date Picker).
 
 > **Added 2026-12-07:** a sixth input, **Minimal version**, right under Description: what the minimal completion of the habit is (e.g. '2 pages' for 'Read 10 pages'; see Home → Minimal completion). It is required, like every other input.
+
+> **Added 2026-12-12:** a **Category** field (a drop-down of the categories, or 'No category'), above Colour. It is the one optional input. With no categories yet it is greyed out and says to make them in Menu → Categories.
 
 At the bottom right of this screen will be a button labelled 'Create.' When it is clicked, the habit will get created and will be shown in the Home screen on the 'Start From' date (It is like scheduling). After clicking on the 'Create' button, the user will be redirected to the Menu screen. If they want to create another habit, they must click on the `Add Habit` button and repeat the process.
 
@@ -148,6 +166,8 @@ After user clicks on the `Edit Habit` button in the Menu they will be taken to t
 4. Icon
 
 > **Added 2026-12-07:** the **Minimal version** (see Home → Minimal completion) can be edited here too. It is required: habits created before minimal completion existed have none, and their first edit asks for one. Until they have one, their Home menu says to add it here.
+
+> **Added 2026-12-12:** the habit's **Category** can be changed here too (or set to 'No category'). Its history goes with it: a category's statistics always cover the habits in it now, with their whole history.
 
 There will be a 'Save' button on the bottom right. When user clicks it, they will be taken back to the Edit habit screen where all the habits are listed (they can edit another habit if they want).  
 
@@ -176,6 +196,13 @@ Above the calendar UI there will be a thin strip right below the header. This st
 Obviously the streak for a habit breaks when one day is missed. Just like Snapchat or Duolingo.
 
 > **Added 2026-12-07 — minimal completions** (see Home → Minimal completion): a day done minimally is a **green ring** (a hollow green circle) in the calendar. It keeps the streak going and adds one to it like a full day, but it doesn't count as a full completion: the 'Days done' X/Y counts only full completions (the minimal day is still one of the Y days due). The strip has a line, 'Done minimally', with how many days were done minimally.
+
+> **Added 2026-12-12 — categories** (see Menu Screen → Categories): the list starts with a **Categories** section (each category with any history, and how many habits its stats cover), then the habits under a **Habits** heading, then Deleted. A category's page looks like a habit's:
+> - The strip: **Habit-days done** X/Y (its habits' own numbers added up: a habit-day is one habit due on one day), **Habit-days done minimally**, and the **current and longest streak** of days on which *every* habit in it that was due got done (minimal completions count as done). A day when none of its habits was due neither adds to a streak nor breaks it; today counts once everything is done, and until then doesn't break the streak.
+> - The calendar: **green** when every habit due that day was done, a **green ring** when all were done but some only minimally, **amber** when some were done, **red** when none were, and **grey** when none was due (or the day is still to come). Today has the yellow ring.
+> - It covers the habits in the category now, with their whole history, removed ones (stats kept) included up to their removal.
+
+> **Changed 2026-12-13:** so the list isn't cluttered with both, a **Habits / Categories toggle** at the top of Statistics switches between the habit list (with its Deleted section) and the category list. It is on **Habits** by default, every time Statistics is opened from the Menu; coming back from a habit's or category's page keeps whichever side was showing.
 
 ---
 ## Settings

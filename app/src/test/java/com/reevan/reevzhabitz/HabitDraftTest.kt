@@ -63,6 +63,13 @@ class HabitDraftTest {
         assertEquals(1234L, habit.createdAt)
         assertEquals(0L, habit.id)
         assertNull(habit.deletedOn)
+        assertNull(habit.categoryId)
+    }
+
+    @Test
+    fun category_isOptional_andAPickedOneIsKept() {
+        assertTrue(complete.copy(categoryId = null).isComplete)
+        assertEquals(4L, complete.copy(categoryId = 4).toHabit(today, 0).categoryId)
     }
 
     @Test

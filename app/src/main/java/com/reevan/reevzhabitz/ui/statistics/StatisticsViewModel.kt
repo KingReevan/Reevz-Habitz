@@ -7,6 +7,9 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.reevan.reevzhabitz.data.AppSettingsDao
+import com.reevan.reevzhabitz.data.Category
+import com.reevan.reevzhabitz.data.CategoryDao
+import com.reevan.reevzhabitz.data.Completion
 import com.reevan.reevzhabitz.data.CompletionDao
 import com.reevan.reevzhabitz.data.Habit
 import com.reevan.reevzhabitz.data.HabitDao
@@ -29,12 +32,44 @@ data class StatisticsListState(
     val active: List<Habit>,
     /** Removed habits with stats kept that had started before removal, in Home's sort. */
     val deleted: List<Habit>,
+    /** Categories with at least one habit that has history, A to Z. */
+    val categories: List<CategoryStatsItem> = emptyList(),
+    /** Whether any category exists at all, with history or not. */
+    val hasCategories: Boolean = categories.isNotEmpty(),
 )
+
+/** A category on the Statistics list, with how many habits with history its stats cover. */
+data class CategoryStatsItem(val category: Category, val habitCount: Int)
 
 data class HabitStatsState(
     val habit: Habit,
     val history: HabitHistory,
 )
+
+data class CategoryStatsState(
+    val category: Category,
+    val history: CategoryHistory,
+)
+
+/** Whether [habit] has any history yet: it has started (before its removal, if removed). */
+private fun hasHistory(habit: Habit, today: LocalDate): Boolean =
+    !habit.startDate.isAfter(habit.deletedOn ?: today)
+
+/** [habit]'s history from its [ticks], as of [today]. */
+private fun historyOf(habit: Habit, ticks: List<Completion>, today: LocalDate): HabitHistory {
+    val (minimalTicks, fullTicks) = ticks.partition { it.minimal }
+    return HabitHistory(
+        startDate = habit.startDate,
+        createdOn = Instant.ofEpochMilli(habit.createdAt)
+            .atZone(ZoneId.systemDefault())
+            .toLocalDate(),
+        deletedOn = habit.deletedOn,
+        doneDays = fullTicks.map { it.date },
+        today = today,
+        days = habit.days,
+        minimalDays = minimalTicks.map { it.date },
+    )
+}
 
 /**
  * Statistics' list and each habit's history. Holds no per-visit state — the month on show lives
@@ -43,24 +78,31 @@ data class HabitStatsState(
 class StatisticsViewModel(
     private val habitDao: HabitDao,
     private val completionDao: CompletionDao,
+    private val categoryDao: CategoryDao,
     settingsDao: AppSettingsDao,
     private val today: StateFlow<LocalDate>,
 ) : ViewModel() {
 
     /**
      * Habits not yet started are left out: they have nothing to show. So are deleted habits that
-     * were removed before they ever started.
+     * were removed before they ever started, and categories none of whose habits has started.
      */
     val list: StateFlow<StatisticsListState?> =
         combine(
-            habitDao.observeActive(),
-            habitDao.observeDeleted(),
+            combine(habitDao.observeActive(), habitDao.observeDeleted(), ::Pair),
+            categoryDao.observeAll(),
             settingsDao.observe().map { it?.homeSort ?: HomeSort.ALPHABETICAL },
             today,
-        ) { active, deleted, sort, day ->
+        ) { (active, deleted), categories, sort, day ->
+            val withHistory = (active + deleted).filter { hasHistory(it, day) }
+            val counts = withHistory.groupingBy { it.categoryId }.eachCount()
             StatisticsListState(
-                active = active.filter { !it.startDate.isAfter(day) }.sortedFor(sort),
-                deleted = deleted.filter { !it.startDate.isAfter(it.deletedOn) }.sortedFor(sort),
+                active = active.filter { hasHistory(it, day) }.sortedFor(sort),
+                deleted = deleted.filter { hasHistory(it, day) }.sortedFor(sort),
+                categories = categories.mapNotNull { category ->
+                    counts[category.id]?.let { CategoryStatsItem(category, it) }
+                },
+                hasCategories = categories.isNotEmpty(),
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), null)
 
@@ -71,22 +113,26 @@ class StatisticsViewModel(
             completionDao.observeFor(habitId),
             today,
         ) { habit, ticks, day ->
-            val (minimalTicks, fullTicks) = ticks.partition { it.minimal }
-            habit?.let {
-                HabitStatsState(
-                    habit = it,
-                    history = HabitHistory(
-                        startDate = it.startDate,
-                        createdOn = Instant.ofEpochMilli(it.createdAt)
-                            .atZone(ZoneId.systemDefault())
-                            .toLocalDate(),
-                        deletedOn = it.deletedOn,
-                        doneDays = fullTicks.map { tick -> tick.date },
-                        today = day,
-                        days = it.days,
-                        minimalDays = minimalTicks.map { tick -> tick.date },
-                    ),
-                )
+            habit?.let { HabitStatsState(it, historyOf(it, ticks, day)) }
+        }
+
+    /**
+     * One category with the history of every habit in it now (removed ones included), updating
+     * live. Emits null if the category is gone.
+     */
+    fun categoryStats(categoryId: Long): Flow<CategoryStatsState?> =
+        combine(
+            categoryDao.observeById(categoryId),
+            habitDao.observeInCategory(categoryId),
+            completionDao.observeForCategory(categoryId),
+            today,
+        ) { category, habits, ticks, day ->
+            category?.let {
+                val ticksByHabit = ticks.groupBy { tick -> tick.habitId }
+                val histories = habits
+                    .filter { habit -> hasHistory(habit, day) }
+                    .map { habit -> historyOf(habit, ticksByHabit[habit.id].orEmpty(), day) }
+                CategoryStatsState(it, CategoryHistory(histories, day))
             }
         }
 
@@ -101,6 +147,7 @@ class StatisticsViewModel(
                 StatisticsViewModel(
                     habitDao = db.habitDao(),
                     completionDao = db.completionDao(),
+                    categoryDao = db.categoryDao(),
                     settingsDao = db.appSettingsDao(),
                     today = TodayClock.instance.today,
                 )

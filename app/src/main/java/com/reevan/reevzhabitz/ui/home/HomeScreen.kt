@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -48,14 +49,18 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.reevan.reevzhabitz.R
+import com.reevan.reevzhabitz.data.Category
 import com.reevan.reevzhabitz.data.HabitOnDay
 import com.reevan.reevzhabitz.data.MINIMAL_PER_MONTH
+import com.reevan.reevzhabitz.ui.common.CategoryBadge
 import com.reevan.reevzhabitz.ui.common.currentLocale
 import com.reevan.reevzhabitz.ui.common.HabitCard
 import com.reevan.reevzhabitz.ui.common.HabitCheckSection
@@ -63,6 +68,7 @@ import com.reevan.reevzhabitz.ui.common.HabitCardDivider
 import com.reevan.reevzhabitz.ui.theme.HabitColors
 import com.reevan.reevzhabitz.ui.theme.HabitIcons
 import com.reevan.reevzhabitz.ui.theme.HabitzTheme
+import com.reevan.reevzhabitz.ui.theme.current
 import com.reevan.reevzhabitz.ui.theme.readableOn
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -75,8 +81,9 @@ import java.time.format.DateTimeFormatter
  * more costly tap. Ticking the last one plays a star, and a green card stays pinned at the bottom
  * for as long as every habit is done.
  *
- * Holding a habit opens a menu with one item, "Minimal completion": it ticks the habit off in its
- * minimal version (a dash in the box instead of a tick), up to [MINIMAL_PER_MONTH] times a month.
+ * Holding a habit opens a menu headed by its category, if it has one, with one item, "Minimal
+ * completion": it ticks the habit off in its minimal version (a dash in the box instead of a
+ * tick), up to [MINIMAL_PER_MONTH] times a month.
  *
  * [state] is null until the first read, and nothing is drawn until then.
  */
@@ -120,6 +127,7 @@ fun HomeScreen(
                 Column(Modifier.animateItem()) {
                     HabitRow(
                         item = item,
+                        category = state.categoryOf(item),
                         option = minimalOption(item, state.today),
                         menuOpen = menuFor == item.habit.id,
                         onCheck = {
@@ -192,6 +200,7 @@ fun HomeScreen(
 @Composable
 private fun HabitRow(
     item: HabitOnDay,
+    category: Category?,
     option: MinimalOption,
     menuOpen: Boolean,
     onCheck: () -> Unit,
@@ -233,6 +242,7 @@ private fun HabitRow(
         )
         MinimalMenu(
             expanded = menuOpen,
+            category = category,
             option = option,
             minimalVersion = item.habit.minimalDescription,
             offset = DpOffset(with(LocalDensity.current) { pressX.toDp() }, 0.dp),
@@ -246,12 +256,14 @@ private fun HabitRow(
 }
 
 /**
- * The long-press menu: "Minimal completion" with the habit's minimal version under it, then a line
- * saying how many are left this month — or, when it can't be used, why not.
+ * The long-press menu: the habit's [category] at the top if it has one, then "Minimal completion"
+ * with the habit's minimal version under it, then a line saying how many are left this month — or,
+ * when it can't be used, why not.
  */
 @Composable
 private fun MinimalMenu(
     expanded: Boolean,
+    category: Category?,
     option: MinimalOption,
     minimalVersion: String,
     offset: DpOffset,
@@ -259,6 +271,10 @@ private fun MinimalMenu(
     onMinimal: () -> Unit,
 ) {
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss, offset = offset) {
+        if (category != null) {
+            CategoryHeading(category)
+            HorizontalDivider(color = HabitzTheme.colors.divider)
+        }
         DropdownMenuItem(
             text = {
                 Column(Modifier.padding(vertical = 8.dp)) {
@@ -276,6 +292,28 @@ private fun MinimalMenu(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 8.dp),
+        )
+    }
+}
+
+/** The hold menu's heading: the habit's category, as its badge and its name in its colour. */
+@Composable
+private fun CategoryHeading(category: Category) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier
+            .padding(start = 12.dp, end = 16.dp, top = 8.dp, bottom = 10.dp)
+            .semantics(mergeDescendants = true) {
+                heading()
+                contentDescription = "Category: ${category.name}"
+            },
+    ) {
+        CategoryBadge(category)
+        Text(
+            text = category.name,
+            style = MaterialTheme.typography.titleSmall,
+            color = HabitColors.forKey(category.colorKey).current,
         )
     }
 }

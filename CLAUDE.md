@@ -68,14 +68,15 @@ Windows / PowerShell (primary shell here):
 Instrumented tests (`connectedDebugAndroidTest`) need a running emulator or device; don't assume one
 is attached. They are:
 - `HabitDatabaseTest` — DAO queries against an in-memory database.
-- `MigrationTest` — builds v1, v2 and v3 database files (SQL copied from `1.json` – `3.json`)
-  and opens them through the app's real migrations, checking every habit, tick and setting
-  survives, Home's order stays put and every old tick stays a full one. Extend it with each new
-  schema version.
+- `MigrationTest` — builds v1 – v4 database files (SQL copied from `1.json` – `4.json`) and
+  opens them through the app's real migrations, checking every habit, tick and setting survives,
+  Home's order stays put, every old tick stays a full one and every habit starts in no category.
+  Extend it with each new schema version.
 - `TimesUpActivityTest` — the "Time's up" page shown over the lock screen when a timer rings.
 - `AppFlowsTest` — end-to-end flows through the real Activity and **the real database, which it
   wipes before every test**: Home ticking/order, minimal completion (hold → menu, dash,
-  4-a-month limit, old habits without a minimal version), navigation, Add (validation, capitalisation,
+  4-a-month limit, old habits without a minimal version), categories (create / edit / delete,
+  unique names, the hold-menu heading, the Category field, a category's stats), navigation, Add (validation, capitalisation,
   double tap), Remove (keep / delete stats), Edit (save, discard, double tap), Statistics (sections,
   numbers), Habit Order (move by drag and by accessibility action, save, discard), Settings
   (theme, clear deleted stats), Timer (keypad, pause/resume, ringing, opening
@@ -135,10 +136,13 @@ Add a flow test here when adding or changing a user-facing flow.
 All eight phases of `docs/PLAN.md` are done: every screen in `docs/SPEC.md` is built and on the phone. Single Gradle module `:app`, package `com.reevan.reevzhabitz`.
 Target device is a **Nothing Phone (2a) on Android 15 (API 35)**, adb serial `00050146M001006`; `minSdk 26` / `targetSdk 37`.
 
-- `data/` — Room schema v4: `habits` (soft delete via `deletedOn`; `days` = the weekdays it is
+- `data/` — Room schema v5: `habits` (soft delete via `deletedOn`; `days` = the weekdays it is
   due on, a 7-bit mask via `data/Weekdays`, Monday = 1 … Sunday = 64, default 127 = every day;
   `homePosition` = its place on Home, from Habit Order; `minimalDescription` = its minimal
-  version, "" on habits from before v4),
+  version, "" on habits from before v4; `categoryId` = its category, null for none),
+  `categories` (name, colour key, icon key; **no foreign key** from `habits.categoryId` on
+  purpose — adding one would make Room rebuild `habits`, which `completions` cascades from —
+  so `CategoryDao.delete` nulls its habits' `categoryId` itself and a dangling id reads as none),
   `completions` (one row per habit per day done, cascades on hard delete; `minimal` = done only
   minimally, at most `MINIMAL_PER_MONTH` (4) per habit per calendar month, enforced in
   `CompletionDao.markMinimal`), `app_settings`
@@ -150,7 +154,7 @@ Target device is a **Nothing Phone (2a) on Android 15 (API 35)**, adb serial `00
 - `ui/navigation/` — hand-rolled back stack (`Destination` sealed class, pure `push`/`pop`, saved
   as route strings). `Destination`'s companion lists must stay `by lazy` (see the comment there).
 - `ui/common/AppHeader` — `DateHeader` (Home) and `BreadcrumbHeader` (every other screen).
-- `ui/menu/MenuScreen` — the seven Menu buttons, styled as a game main menu.
+- `ui/menu/MenuScreen` — the eight Menu buttons, styled as a game main menu.
 - `ui/settings/SettingsScreen` — theme picker (radio rows with a swatch per theme).
 - `ui/common/HabitCard` — the shared habit card (coloured edge + white icon, name in the habit
   colour, optional description, trailing slot) and `HabitCardDivider`. Every list of habits uses it.
@@ -207,6 +211,17 @@ Target device is a **Nothing Phone (2a) on Android 15 (API 35)**, adb serial `00
   is enforced again in the database transaction, so a double tap can't exceed it. Home's query
   carries `minimal` and `minimalUsed` (this month's count) per habit. Unticking deletes the row,
   which gives the minimal completion back.
+- Categories (spec: Menu Screen → Categories; `ui/categories/`): Menu > Categories lists them
+  A to Z (`CategoriesScreen`, "New category" bottom right); `NewCategoryScreen` /
+  `EditCategoryScreen` share one form — name (`HabitNameField` with a label), the active habits
+  as tickable cards (a habit in another category says "In X"; ticking moves it), then
+  `ColorAndIconFields` (shared with the habit form). Rules are the pure `CategoryDraft` (pinned
+  by `CategoryDraftTest`): name, colour and icon required, names unique ignoring case. Edit has
+  Save (real changes only), Delete bottom left (asks; habits stay, uncategorised) and the
+  "Discard changes?" `LeaveGuard`. Every write goes through `CategoryDao`'s transactions and
+  touches only `habits.categoryId`, never a habit's history. A habit's category can also be
+  picked in Add / Edit Habit (`HabitCategoryField`, optional). Home's hold menu shows the habit's
+  category at the top (`HomeUiState.categories`, `CategoryBadge`).
 - Finishing the day (spec: Home → "All done for the day"): ticking the last habit pops a gold star
   (`HabitzTheme.colors.star`) with a firmer buzz; a green card (`colors.done`) stays pinned at the
   bottom while `isDayComplete`. Whether a *tick* finished the day is decided by the pure
@@ -214,8 +229,8 @@ Target device is a **Nothing Phone (2a) on Android 15 (API 35)**, adb serial `00
   tap time — ticks arrive from the database a moment later and two quick taps can land together.
 - `app_settings` is written with per-column UPDATEs (`setThemeMode`), never by
   rewriting the row, so two screens can't overwrite each other's preference.
-- Every Add Habit field is required (name, description, minimal version, colour, icon); nothing
-  is preselected. Edit requires the minimal version too, so an old habit's first edit asks for one.
+- Every Add Habit field is required (name, description, minimal version, colour, icon) except
+  Category; nothing is preselected. Edit requires the minimal version too, so an old habit's first edit asks for one.
   Start From defaults to tomorrow.
 - "Today" also restarts on clock / time zone / date change broadcasts (`util/clockChanges`), because
   the midnight delay counts elapsed time and can't see the wall clock jump.
@@ -238,7 +253,7 @@ Target device is a **Nothing Phone (2a) on Android 15 (API 35)**, adb serial `00
   every soft-deleted habit and its completions after a counted warning. This and Remove without
   stats are the only user-data deletes in the app.
 - `ui/edithabit/` — Edit Habit: list (active incl. not started, the lists' sort, via the shared
-  `ui/common/activeHabitsInListOrder`) → editor for name/description/minimal version/colour/icon only. Save is
+  `ui/common/activeHabitsInListOrder`) → editor for name/description/minimal version/category/colour/icon only. Save is
   enabled only for a real, complete change (`HabitEdits.changes`, normalised like Add). Back with
   changes asks "Discard changes?". The editor is `key`ed by habit id in the shell.
 - **One-shot actions (Create, Save, Remove) use `ui/common/Submission`.** The ViewModel owns a
@@ -269,6 +284,17 @@ Target device is a **Nothing Phone (2a) on Android 15 (API 35)**, adb serial `00
   X in X/Y (counted on its own as "Done minimally"); earlier due days red but uncounted; today/deletion day count only once ticked (streak survives
   an unticked today); after deletion grey. Opens on the current month (deletion month if deleted);
   pages from the creation month. Day numbers pick black/white by best contrast.
+  A Habits / Categories toggle (segmented button) tops the list and shows one or the other,
+  Habits by default. The side showing lives on the back stack: Categories is its own
+  `Destination.StatisticsCategories`, swapped in with `replaceTop` (never pushed), so Back
+  skips it, a category's page returns to it, and each visit from the Menu starts on Habits.
+  Only categories with any history are listed; a category's page
+  (`CategoryStatisticsScreen`) shares the strip, pager and day circles (`StatsParts.kt`) and its
+  rules are the pure `CategoryHistory` (pinned by `CategoryHistoryTest`), built from its habits'
+  own `HabitHistory`s: habit-days X/Y and minimal are their numbers added up; the streak counts
+  days with every due habit done (minimal counts; nothing due skips; today counts only once all
+  are done); days are green / green ring / amber (`HabitzColors.partial`, kept apart from the
+  today ring by `ThemeColorsTest`) / red / grey. It covers the habits in it now, whole history.
 - Timer (Menu > Timer, spec: Menu Screen → Timer) — Google Clock-style. Saved timers are cards
   (`TimerListScreen`, two-column grid, shortest first; empty → the number pad inline); + opens
   `Destination.NewTimer` (number pad), whose Start saves + starts and `replaceTop`s itself with
@@ -308,8 +334,9 @@ Generated assets — edit the script, not the output:
 **Schema v1 has been on the phone since 2026-10-03 and is frozen.** Every schema change from now
 on is a version bump plus a migration (`@AutoMigration` where additive). Never edit v1 in place.
 v2 (`habits.days`) and v3 (`habits.homePosition`; `SeedHomePositions` numbers habits in the
-order Home showed) went onto the phone on 2026-11-10, and v4 (`habits.minimalDescription`,
-`completions.minimal`) on 2026-12-07; all are frozen the same way.
+order Home showed) went onto the phone on 2026-11-10, v4 (`habits.minimalDescription`,
+`completions.minimal`) on 2026-12-07, and v5 (`categories`, `habits.categoryId`) on 2026-12-12;
+all are frozen the same way.
 Before any `connectedAndroidTest` on the phone, back up its database (see Data guidelines) — the
 test run uninstalls the app and deletes it. Run instrumented tests on the emulator only: **when
 the phone is plugged in, set `ANDROID_SERIAL=emulator-5554` first**, or Gradle runs them on every

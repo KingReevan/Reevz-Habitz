@@ -12,6 +12,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -20,6 +21,8 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -41,6 +44,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.reevan.reevzhabitz.data.Category
 import com.reevan.reevzhabitz.data.Completion
 import com.reevan.reevzhabitz.data.Habit
 import com.reevan.reevzhabitz.data.HabitDatabase
@@ -55,11 +59,17 @@ import com.reevan.reevzhabitz.timer.TimerState
 import com.reevan.reevzhabitz.timer.formatTimer
 import com.reevan.reevzhabitz.timer.preset
 import com.reevan.reevzhabitz.ui.addhabit.ADVANCED_OPTIONS
+import com.reevan.reevzhabitz.ui.categories.CATEGORY_NAME
+import com.reevan.reevzhabitz.ui.statistics.CATEGORY_STATS
+import com.reevan.reevzhabitz.ui.statistics.HABIT_STATS
+import com.reevan.reevzhabitz.ui.categories.NEW_CATEGORY
 import com.reevan.reevzhabitz.ui.habitform.MINIMAL_VERSION
+import com.reevan.reevzhabitz.ui.habitform.NO_CATEGORY
 import com.reevan.reevzhabitz.ui.home.MINIMAL_COMPLETION
 import com.reevan.reevzhabitz.ui.habitorder.MOVE_DOWN
 import com.reevan.reevzhabitz.ui.habitorder.MOVE_UP
 import com.reevan.reevzhabitz.ui.common.BREADCRUMBS_TAG
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -214,6 +224,31 @@ class AppFlowsTest {
 
     private fun menuClosed() =
         rule.onAllNodesWithText(MINIMAL_COMPLETION).fetchSemanticsNodes().isEmpty()
+
+    /** Stores a category holding [habitIds] and returns its id. */
+    private fun category(
+        name: String,
+        vararg habitIds: Long,
+        color: String = "coral",
+        icon: String = "heart",
+    ): Long = runBlocking {
+        db.categoryDao().create(Category(name = name, colorKey = color, iconKey = icon), habitIds.toList())
+    }
+
+    private fun categoryOf(id: Long): Long? = runBlocking { db.habitDao().getById(id)!!.categoryId }
+
+    private fun storedCategory(name: String): Category? = runBlocking {
+        db.categoryDao().observeAll().first().firstOrNull { it.name == name }
+    }
+
+    private fun waitForEmptyCategories() =
+        rule.waitUntilAtLeastOneExists(hasText("No categories yet.", substring = true), 10_000)
+
+    private fun completionCount(): Int =
+        db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM completions").use {
+            it.moveToFirst()
+            it.getInt(0)
+        }
 
     // ---- Home --------------------------------------------------------------------------------
 
@@ -484,6 +519,272 @@ class AppFlowsTest {
             rule.onNodeWithContentDescription("Previous month").performClick()
         }
         rule.onNodeWithContentDescription("${yesterday.dayOfMonth}, done minimally").assertExists()
+    }
+
+    // ---- Categories ------------------------------------------------------------------------
+
+    @Test
+    fun categories_createWithHabits_thenEditAndDelete_leavingTheHabitsAlone() {
+        val (jog, swim, _) = insert(habit("Jog"), habit("Laps"), habit("Read Daily"))
+        runBlocking { db.completionDao().markDone(Completion(jog, today)) }
+        openFromMenu("CATEGORIES")
+        waitForCrumbs("Home", "Menu", "Categories")
+        waitForEmptyCategories()
+
+        rule.onNodeWithText(NEW_CATEGORY).performClick()
+        waitForCrumbs("Home", "Menu", "Categories", "New")
+        val create = rule.onNodeWithText("Create")
+        create.assertIsNotEnabled()
+        // The habits come before the tall colour and icon grids.
+        assertTrue(top(CATEGORY_NAME) < top("Habits"))
+        assertTrue(top("Habits") < top("Colour"))
+
+        rule.onNodeWithText(CATEGORY_NAME).performTextInput("cardio")
+        rule.onNodeWithContentDescription("Jog").performScrollTo().performClick()
+        rule.onNodeWithContentDescription("Laps").performScrollTo().performClick()
+        rule.onNodeWithContentDescription("Coral").performScrollTo().performClick()
+        create.assertIsNotEnabled()
+        rule.onNodeWithContentDescription("Heart").performScrollTo().performClick()
+        create.assertIsEnabled().performClick()
+
+        waitForCrumbs("Home", "Menu", "Categories")
+        waitForText("Cardio")                                       // capitalised like a habit
+        rule.onNodeWithText("2 habits").assertIsDisplayed()
+        val cardio = storedCategory("Cardio")!!
+        assertEquals("coral", cardio.colorKey)
+        assertEquals("heart", cardio.iconKey)
+        assertEquals(cardio.id, categoryOf(jog))
+        assertEquals(cardio.id, categoryOf(swim))
+        assertNull(stored("Read Daily")!!.categoryId)
+
+        // Its page: nothing changed yet, so no Save; an unsaved change asks before leaving.
+        rule.onNodeWithText("Cardio").performClick()
+        waitForCrumbs("Home", "Menu", "Categories", "Edit")
+        waitForText("Save")
+        rule.onNodeWithText("Save").assertIsNotEnabled()
+        rule.onNodeWithContentDescription("Sky").performScrollTo().performClick()
+        Espresso.pressBack()
+        waitForText("Discard changes?")
+        rule.onNodeWithText("Discard").performClick()
+        waitForCrumbs("Home", "Menu", "Categories")
+        assertEquals("coral", storedCategory("Cardio")!!.colorKey)
+
+        // Take Laps out and save.
+        rule.onNodeWithText("Cardio").performClick()
+        waitForText("Save")
+        rule.onNodeWithContentDescription("Laps").performScrollTo().performClick()
+        rule.onNodeWithText("Save").assertIsEnabled().performClick()
+        waitForCrumbs("Home", "Menu", "Categories")
+        waitForText("1 habit")
+        assertNull(categoryOf(swim))
+        assertEquals(cardio.id, categoryOf(jog))
+
+        // Delete: asks, says the habit stays, and leaves it and its tick untouched.
+        val ticks = completionCount()
+        rule.onNodeWithText("Cardio").performClick()
+        waitForText("Save")
+        rule.onNodeWithText("Delete").performClick()
+        waitForText("Delete “Cardio”?")
+        rule.onNodeWithText("Its 1 habit stays, with no category, and keeps all its stats.")
+            .assertIsDisplayed()
+        rule.onNode(hasText("Delete") and hasAnyAncestor(isDialog())).performClick()
+        waitForCrumbs("Home", "Menu", "Categories")
+        waitForEmptyCategories()
+        assertNull(storedCategory("Cardio"))
+        assertNull(categoryOf(jog))
+        assertEquals("Jog", stored("Jog")!!.name)
+        assertEquals(ticks, completionCount())
+        assertTrue(isDone(jog))
+    }
+
+    @Test
+    fun categories_namesAreUnique_andAHabitInAnotherSaysSoAndMovesWhenTicked() {
+        val (walkId) = insert(habit("Morning Walk"))
+        val cardio = category("Cardio", walkId)
+        openFromMenu("CATEGORIES")
+        waitForText("Cardio")
+        rule.onNodeWithText(NEW_CATEGORY).performClick()
+        waitForText("Create")
+
+        rule.onNodeWithText(CATEGORY_NAME).performTextInput(" CARDIO ")
+        waitForText("There is already a category with this name.")
+        rule.onNodeWithText("In Cardio").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Coral").performScrollTo().performClick()
+        rule.onNodeWithContentDescription("Heart").performScrollTo().performClick()
+        rule.onNodeWithText("Create").assertIsNotEnabled()
+
+        rule.onNodeWithText(CATEGORY_NAME).performTextClearance()
+        rule.onNodeWithText(CATEGORY_NAME).performTextInput("Fitness")
+        rule.onNodeWithText("There is already a category with this name.").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Morning Walk").performScrollTo().performClick()
+        rule.onNodeWithText("Create").assertIsEnabled().performClick()
+
+        waitForCrumbs("Home", "Menu", "Categories")
+        waitForText("Fitness")
+        val fitness = storedCategory("Fitness")!!.id
+        assertEquals(fitness, categoryOf(walkId))
+        // Cardio is still there, empty now.
+        assertEquals("Cardio", runBlocking { db.categoryDao().getById(cardio) }!!.name)
+        rule.onNodeWithText("No habits").assertIsDisplayed()
+    }
+
+    @Test
+    fun home_holdingAHabit_showsItsCategoryAboveMinimalCompletion() {
+        val (walk, _) = insert(habit("In One", position = 0), habit("In None", position = 1))
+        category("Cardio", walk)
+        waitForText("In One")
+
+        hold("In One")
+        waitForText(MINIMAL_COMPLETION)
+        val heading = rule.onNodeWithContentDescription("Category: Cardio")
+        heading.assertIsDisplayed()
+        assertTrue(
+            heading.fetchSemanticsNode().positionInRoot.y <
+                rule.onNodeWithText(MINIMAL_COMPLETION).fetchSemanticsNode().positionInRoot.y,
+        )
+        Espresso.pressBack()
+        waitFor { menuClosed() }
+
+        hold("In None")
+        waitForText(MINIMAL_COMPLETION)
+        rule.onAllNodes(hasContentDescription("Category:", substring = true)).assertCountEquals(0)
+    }
+
+    @Test
+    fun addAndEditHabit_pickACategoryOrNone() {
+        // With no categories yet, the field says where to make them.
+        openFromMenu("ADD HABIT")
+        waitForText("Create")
+        rule.onNodeWithText("No categories yet. Make them in Menu > Categories.").performScrollTo()
+            .assertIsDisplayed()
+        Espresso.pressBack()
+        waitForText("ADD HABIT")
+
+        val cardio = category("Cardio")
+        rule.onNodeWithText("ADD HABIT").performClick()
+        waitForText("Create")
+        // Between the text fields and the tall pickers.
+        assertTrue(top("Start from") < top(NO_CATEGORY))
+        assertTrue(top(NO_CATEGORY) < top("Colour"))
+        rule.onNodeWithText("Habit name").performTextInput("Brisk Walk")
+        rule.onNodeWithText("Description").performTextInput("Thirty minutes.")
+        rule.onNodeWithText(MINIMAL_VERSION).performTextInput("Ten minutes.")
+        rule.onNodeWithText(NO_CATEGORY).performScrollTo().performClick()
+        waitForText("Cardio")
+        rule.onNodeWithText("Cardio").performClick()
+        rule.onNodeWithContentDescription("Sky").performScrollTo().performClick()
+        rule.onNodeWithContentDescription("Walk").performScrollTo().performClick()
+        rule.onNodeWithText("Create").assertIsEnabled().performClick()
+        waitForText("ADD HABIT")
+        assertEquals(cardio, stored("Brisk Walk")!!.categoryId)
+
+        // Edit shows it, and can take it out again.
+        rule.onNodeWithText("EDIT HABIT").performClick()
+        waitForText("Brisk Walk")
+        rule.onNodeWithText("Brisk Walk").performClick()
+        waitForText("Save")
+        rule.onNodeWithText("Cardio").performScrollTo().performClick()
+        waitForText(NO_CATEGORY)
+        rule.onNodeWithText(NO_CATEGORY).performClick()
+        rule.onNodeWithText("Save").assertIsEnabled().performClick()
+        waitFor { stored("Brisk Walk")!!.categoryId == null }
+    }
+
+    @Test
+    fun statistics_aCategoryPage_addsUpItsHabits_andItsStreakNeedsEveryHabitDone() {
+        val twoAgo = today.minusDays(2)
+        val yesterday = today.minusDays(1)
+        val (a, b, _) = insert(
+            habit("Squats", start = twoAgo),
+            habit("Plank", start = twoAgo),
+            habit("Outside It", start = twoAgo),
+        )
+        category("Strength", a, b)
+        runBlocking {
+            listOf(twoAgo, yesterday, today).forEach { db.completionDao().markDone(Completion(a, it)) }
+            db.completionDao().markDone(Completion(b, twoAgo))
+            db.completionDao().markMinimal(b, yesterday)
+        }
+
+        openFromMenu("STATISTICS")
+        waitForText("Squats")
+        rule.onNodeWithText(CATEGORY_STATS).performClick()
+        waitForText("Strength")
+        rule.onNodeWithText("2 habits").assertIsDisplayed()
+
+        rule.onNodeWithText("Strength").performClick()
+        waitForCrumbs("Home", "Menu", "Statistics", "Stats")
+        rule.onNodeWithText("Strength").performClick()              // the strip
+        waitForText("Habit-days done")
+        // Squats: 3 of 3 (today ticked counts). Plank: 1 full of 2 settled days, 1 minimal.
+        rule.onNodeWithText("4/5").assertIsDisplayed()
+        rule.onNodeWithText("Habit-days done minimally").assertIsDisplayed()
+        // Both days before today had everything done; today, half done so far, doesn't break it.
+        rule.onAllNodesWithText("2 days").assertCountEquals(2)
+
+        rule.onNodeWithContentDescription("${today.dayOfMonth}, 1 of 2 done, today").assertExists()
+        if (YearMonth.from(yesterday) == YearMonth.from(today)) {
+            rule.onNodeWithContentDescription("${yesterday.dayOfMonth}, all done, some minimally")
+                .assertExists()
+        }
+    }
+
+    @Test
+    fun statistics_toggleShowsHabitsOrCategories_neverBoth_andStartsOnHabits() {
+        val (squats, _, _) = insert(
+            habit("Squats", start = today.minusDays(1)),
+            habit("Plank", start = today.minusDays(1)),
+            habit("Gone Habit", start = today.minusDays(3)),
+        )
+        category("Strength", squats)
+        category("Empty One")
+        runBlocking { db.habitDao().remove(listOf(stored("Gone Habit")!!.id), true, today) }
+
+        openFromMenu("STATISTICS")
+        waitForText("Squats")
+        // Habits by default: the habits and the Deleted section, no categories.
+        rule.onNodeWithText(HABIT_STATS).assertIsSelected()
+        rule.onNodeWithText(CATEGORY_STATS).assertIsNotSelected()
+        rule.onNodeWithText("Deleted").assertIsDisplayed()
+        rule.onNodeWithText("Strength").assertDoesNotExist()
+
+        // Categories: only categories with history, and no habits.
+        rule.onNodeWithText(CATEGORY_STATS).performClick()
+        waitForText("Strength")
+        rule.onNodeWithText(CATEGORY_STATS).assertIsSelected()
+        rule.onNodeWithText("Squats").assertDoesNotExist()
+        rule.onNodeWithText("Deleted").assertDoesNotExist()
+        rule.onNodeWithText("Empty One").assertDoesNotExist()
+        waitForCrumbs("Home", "Menu", "Statistics")
+
+        // Still on Categories after a rotation and after coming back from a category's page.
+        rule.activityRule.scenario.recreate()
+        waitForText("Strength")
+        rule.onNodeWithText("Strength").performClick()
+        waitForCrumbs("Home", "Menu", "Statistics", "Stats")
+        Espresso.pressBack()
+        waitForText("Strength")
+        rule.onNodeWithText(CATEGORY_STATS).assertIsSelected()
+
+        // The toggle isn't a step for Back: Back goes to the Menu, and the next visit starts on
+        // Habits again.
+        Espresso.pressBack()
+        waitForText("STATISTICS")
+        rule.onNodeWithText("STATISTICS").performClick()
+        waitForText("Squats")
+        rule.onNodeWithText(HABIT_STATS).assertIsSelected()
+    }
+
+    @Test
+    fun statistics_categoriesSide_saysWhyItIsEmpty() {
+        insert(habit("Lonely", start = today.minusDays(1)))
+        openFromMenu("STATISTICS")
+        waitForText("Lonely")
+        rule.onNodeWithText(CATEGORY_STATS).performClick()
+        rule.waitUntilAtLeastOneExists(hasText("No categories yet.", substring = true), 10_000)
+
+        category("Not Started", *insert(habit("Later", start = today.plusDays(3))).toLongArray())
+        rule.waitUntilAtLeastOneExists(hasText("No category stats yet.", substring = true), 10_000)
     }
 
     // ---- Navigation ------------------------------------------------------------------------

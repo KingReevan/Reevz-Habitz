@@ -19,11 +19,20 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,6 +46,8 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.reevan.reevzhabitz.R
+import com.reevan.reevzhabitz.data.Category
+import com.reevan.reevzhabitz.ui.common.CategoryBadge
 import com.reevan.reevzhabitz.ui.theme.HabitColor
 import com.reevan.reevzhabitz.ui.theme.HabitColors
 import com.reevan.reevzhabitz.ui.theme.HabitIcons
@@ -51,7 +62,8 @@ import com.reevan.reevzhabitz.util.capitalizeWords
 private val CellSize = 48.dp
 
 /**
- * Habit name, shown with every word's first letter capitalised as it is typed.
+ * Habit name (or, with [label], a category's), shown with every word's first letter capitalised as
+ * it is typed. [error], if any, shows under it and marks it red.
  *
  * The capitalisation is display-only ([OutputTransformation]); the stored name gets it from
  * [HabitDraft.toHabit]. Changing the text itself while the keyboard is mid-word — whether in
@@ -64,11 +76,15 @@ private val CellSize = 48.dp
 fun HabitNameField(
     state: TextFieldState,
     modifier: Modifier = Modifier,
+    label: String = "Habit name",
+    error: String? = null,
 ) {
     OutlinedTextField(
         state = state,
         outputTransformation = CapitalizeWords,
-        label = { Text("Habit name") },
+        label = { Text(label) },
+        isError = error != null,
+        supportingText = error?.let { { Text(it) } },
         lineLimits = TextFieldLineLimits.SingleLine,
         keyboardOptions = KeyboardOptions(
             capitalization = KeyboardCapitalization.Words,
@@ -130,6 +146,71 @@ fun HabitMinimalField(
 
 /** The minimal version field's label. */
 const val MINIMAL_VERSION = "Minimal version"
+
+/** The Category field's label, and its "none" choice. */
+const val CATEGORY = "Category"
+const val NO_CATEGORY = "No category"
+
+/**
+ * The habit's category, picked from a drop-down of [categories] (A to Z) with "No category" on
+ * top. Optional. With no categories made yet it is greyed out and says where to make them. A
+ * [selectedId] that matches no category (deleted meanwhile) shows as "No category".
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun HabitCategoryField(
+    categories: List<Category>,
+    selectedId: Long?,
+    onSelect: (Long?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val selected = categories.firstOrNull { it.id == selectedId }
+    val enabled = categories.isNotEmpty()
+    ExposedDropdownMenuBox(
+        expanded = expanded && enabled,
+        onExpandedChange = { expanded = it && enabled },
+        modifier = modifier,
+    ) {
+        OutlinedTextField(
+            value = selected?.name ?: NO_CATEGORY,
+            onValueChange = {},
+            readOnly = true,
+            singleLine = true,
+            enabled = enabled,
+            label = { Text(CATEGORY) },
+            leadingIcon = selected?.let { { CategoryBadge(it) } },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+            supportingText = {
+                Text(if (enabled) "Optional." else "No categories yet. Make them in Menu > Categories.")
+            },
+            modifier = Modifier
+                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled)
+                .fillMaxWidth(),
+        )
+        ExposedDropdownMenu(expanded = expanded && enabled, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(
+                text = { Text(NO_CATEGORY) },
+                onClick = {
+                    onSelect(null)
+                    expanded = false
+                },
+            )
+            categories.forEach { category ->
+                DropdownMenuItem(
+                    text = {
+                        Text(category.name, color = HabitColors.forKey(category.colorKey).current)
+                    },
+                    leadingIcon = { CategoryBadge(category) },
+                    onClick = {
+                        onSelect(category.id)
+                        expanded = false
+                    },
+                )
+            }
+        }
+    }
+}
 
 /**
  * A form section heading. [detail] sits beside it — the current choice, or a nudge when nothing

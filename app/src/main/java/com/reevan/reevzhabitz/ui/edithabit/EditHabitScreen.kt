@@ -13,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.reevan.reevzhabitz.data.Habit
 import com.reevan.reevzhabitz.ui.common.rememberSubmission
@@ -24,8 +25,8 @@ import com.reevan.reevzhabitz.ui.navigation.InterceptLeaving
 import com.reevan.reevzhabitz.ui.navigation.LeaveGuard
 
 /**
- * The editor for one habit: name, description, minimal version, colour and icon, then Save — which stores the
- * changes and returns to the list via [onDone].
+ * The editor for one habit: name, description, minimal version, category, colour and icon, then
+ * Save — which stores the changes and returns to the list via [onDone].
  *
  * Leaving by any route — system back, the header arrow, or a breadcrumb — goes at once when
  * nothing has changed. With unsaved changes it is held up by [leaveGuard] to ask "Discard
@@ -49,6 +50,7 @@ fun EditHabitScreen(
     var minimalDescription by rememberSaveable { mutableStateOf("") }
     var colorKey by rememberSaveable { mutableStateOf("") }
     var iconKey by rememberSaveable { mutableStateOf("") }
+    var categoryId by rememberSaveable { mutableStateOf<Long?>(null) }
     var filled by rememberSaveable { mutableStateOf(false) }
 
     // Where the user tried to go with unsaved changes, while "Discard changes?" is up. Saved as
@@ -69,18 +71,22 @@ fun EditHabitScreen(
             minimalDescription = habit.minimalDescription
             colorKey = habit.colorKey
             iconKey = habit.iconKey
+            categoryId = habit.categoryId
             filled = true
         }
         original = habit
     }
 
+    val categories by viewModel.categories.collectAsStateWithLifecycle()
     val stored = original ?: return
+    val choices = categories ?: return
     val edits = HabitEdits(
         name = name.text.toString(),
         description = description,
         minimalDescription = minimalDescription,
         colorKey = colorKey,
         iconKey = iconKey,
+        categoryId = categoryId,
     )
     val changed = edits.changes(stored)
 
@@ -104,6 +110,9 @@ fun EditHabitScreen(
             onColorChange = { colorKey = it },
             iconKey = iconKey,
             onIconChange = { iconKey = it },
+            categories = choices,
+            categoryId = categoryId,
+            onCategoryChange = { categoryId = it },
         )
     }
 

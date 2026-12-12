@@ -34,6 +34,11 @@ data class HabitzColors(
     val done: Color,
     /** Statistics: a day the habit was due and not done. */
     val missed: Color,
+    /**
+     * Statistics, a category's calendar: a day on which some of its habits were done, not all.
+     * Amber, kept well apart from [todayRing] and [missed].
+     */
+    val partial: Color,
     /** Statistics: a day still to come. */
     val future: Color,
     /** Statistics: the ring marking today. */
@@ -89,6 +94,7 @@ internal val LightHabitz = HabitzColors(
     doneHabit = Color(0xFF85878F),
     done = Color(0xFF2E7D32),
     missed = Color(0xFFC62828),
+    partial = Color(0xFFE65100),
     future = Color(0xFFD0D0D5),
     todayRing = Color(0xFFF9A825),
     star = Color(0xFFC28100),
@@ -141,6 +147,7 @@ internal val DarkHabitz = HabitzColors(
     doneHabit = Color(0xFF757575),
     done = Color(0xFF66BB6A),
     missed = Color(0xFFEF5350),
+    partial = Color(0xFFFB8C00),
     future = Color(0xFF3A3A3D),
     todayRing = Color(0xFFFDD835),
     star = Color(0xFFFDD835),
@@ -196,6 +203,7 @@ internal val VsCodeDarkHabitz = HabitzColors(
     doneHabit = Color(0xFF767676),
     done = Color(0xFF73C991),
     missed = Color(0xFFF14C4C),
+    partial = Color(0xFFE8833A),
     future = Color(0xFF3C3C3C),
     todayRing = Color(0xFFCCA700),
     star = Color(0xFFCCA700),
@@ -248,6 +256,7 @@ internal val TokyoNightHabitz = HabitzColors(
     doneHabit = Color(0xFF7C7A86),
     done = Color(0xFF9ECE6A),
     missed = Color(0xFFF7768E),
+    partial = Color(0xFFFF9E64),
     future = Color(0xFF3B4261),
     todayRing = Color(0xFFE0AF68),
     star = Color(0xFFE0AF68),

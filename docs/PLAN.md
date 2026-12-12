@@ -19,6 +19,7 @@ change → build/test → report). At the end of every phase, update "Current pr
 | + | Weekdays (added 2026-11-10) | Add Habit > Advanced options: pick the weekdays a habit is due on (schema v2) | ✅ |
 | + | Habit Order (added 2026-11-10) | Menu > Habit Order: drag habits into the order Home shows them; Home's sort button removed (schema v3) | ✅ |
 | + | Minimal completion (added 2026-12-07) | Hold a habit on Home > "Minimal completion": done minimally, 4 per habit per month; minimal version set in Add / Edit; green ring in Statistics, in the streak but not in Days done (schema v4) | ✅ |
+| + | Categories (added 2026-12-12) | Menu > Categories: create / edit / delete categories (name, colour, icon) and tick their habits; optional Category field in Add / Edit; category heading in Home's hold menu; a stats page per category, behind a Habits / Categories toggle in Statistics (schema v5) | ✅ |
 
 ---
 
@@ -74,12 +75,19 @@ habits
   days         INTEGER   -- v2: weekdays due, mask Monday = 1 … Sunday = 64; default 127 = every day
   homePosition INTEGER   -- v3: place on Home from Habit Order, lowest first; new habits go on top
   minimalDescription TEXT -- v4: the minimal version; required for new habits, "" on older ones
+  categoryId   INTEGER?  -- v5: → categories.id (no FK, so habits is never rebuilt); null = none
 
 completions                -- one row = "habit done on that day"
   habitId      INTEGER FK → habits.id ON DELETE CASCADE
   date         INTEGER   -- epoch day
   minimal      INTEGER   -- v4: 1 = done minimally (max 4 per habit per calendar month); default 0
   PRIMARY KEY (habitId, date)
+
+categories                 -- v5
+  id           INTEGER PK autoincrement
+  name         TEXT      -- unique ignoring case (checked by the form), title-cased like habits
+  colorKey     TEXT      -- key into HabitColors
+  iconKey      TEXT      -- key into HabitIcons
 
 app_settings               -- single row
   themeMode    TEXT      -- LIGHT / DARK / VSCODE_DARK / TOKYO_NIGHT
@@ -91,6 +99,8 @@ app_settings               -- single row
 - **Remove, keep stats** → set `deletedOn`. **Remove, don't keep** → delete the row; completions
   cascade.
 - **Clear deleted stats** → delete every habit with `deletedOn` set; completions cascade.
+- **Delete a category** → set its habits' `categoryId` to null, then delete the row; no habit or
+  completion is touched.
 
 ---
 

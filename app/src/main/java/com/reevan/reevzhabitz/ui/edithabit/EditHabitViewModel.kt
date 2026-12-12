@@ -7,6 +7,8 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.reevan.reevzhabitz.data.AppSettingsDao
+import com.reevan.reevzhabitz.data.Category
+import com.reevan.reevzhabitz.data.CategoryDao
 import com.reevan.reevzhabitz.data.Habit
 import com.reevan.reevzhabitz.data.HabitDao
 import com.reevan.reevzhabitz.data.HabitDatabase
@@ -26,7 +28,13 @@ import kotlinx.coroutines.launch
 class EditHabitViewModel(
     private val habitDao: HabitDao,
     settingsDao: AppSettingsDao,
+    categoryDao: CategoryDao,
 ) : ViewModel() {
+
+    /** The Category field's choices, A to Z. Null until loaded. */
+    val categories: StateFlow<List<Category>?> =
+        categoryDao.observeAll()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), null)
 
     /** Every active habit, including ones not yet started, in the lists' sort. Null until loaded. */
     val habits: StateFlow<List<Habit>?> =
@@ -56,7 +64,11 @@ class EditHabitViewModel(
                 val application =
                     this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY] as Application
                 val db = HabitDatabase.getInstance(application)
-                EditHabitViewModel(habitDao = db.habitDao(), settingsDao = db.appSettingsDao())
+                EditHabitViewModel(
+                    habitDao = db.habitDao(),
+                    settingsDao = db.appSettingsDao(),
+                    categoryDao = db.categoryDao(),
+                )
             }
         }
     }

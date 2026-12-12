@@ -51,4 +51,10 @@ data class Habit(
      */
     @ColumnInfo(defaultValue = "")
     val minimalDescription: String = "",
+    /**
+     * The [Category] it is in, or null for none. Changed from either side: Edit Habit's Category
+     * field, or a category's own page. A removed habit keeps its category, so that category's
+     * statistics still count its history. Habits from before v5 have none.
+     */
+    val categoryId: Long? = null,
 )

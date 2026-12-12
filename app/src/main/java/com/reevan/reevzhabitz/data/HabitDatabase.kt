@@ -16,6 +16,9 @@ import androidx.room.TypeConverters
  *   habits in the order Home showed them, so nothing moves.
  * - v4: `habits.minimalDescription` (default "") and `completions.minimal` (default 0, so every
  *   earlier tick stays a full one) for minimal completion. Auto-migrated.
+ * - v5: `categories` and `habits.categoryId` (null = no category, so every habit starts in none).
+ *   Auto-migrated: a new table and a plain added column, so `habits` is never rebuilt (see
+ *   [Category] for why there is no foreign key).
  *
  * v1 has been on the phone, holding real habit history, since 2026-10-03: it is frozen. Never
  * edit it in place — every schema change is a version bump plus a migration here. Adding a
@@ -28,13 +31,15 @@ import androidx.room.TypeConverters
         Habit::class,
         Completion::class,
         AppSettings::class,
+        Category::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3, spec = SeedHomePositions::class),
         AutoMigration(from = 3, to = 4),
+        AutoMigration(from = 4, to = 5),
     ],
 )
 @TypeConverters(Converters::class)
@@ -45,6 +50,8 @@ abstract class HabitDatabase : RoomDatabase() {
     abstract fun completionDao(): CompletionDao
 
     abstract fun appSettingsDao(): AppSettingsDao
+
+    abstract fun categoryDao(): CategoryDao
 
     companion object {
         private const val NAME = "reevz-habitz.db"

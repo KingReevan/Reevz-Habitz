@@ -6,6 +6,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.reevan.reevzhabitz.data.Category
+import com.reevan.reevzhabitz.data.CategoryDao
 import com.reevan.reevzhabitz.data.Completion
 import com.reevan.reevzhabitz.data.CompletionDao
 import com.reevan.reevzhabitz.data.HabitDao
@@ -15,6 +17,7 @@ import com.reevan.reevzhabitz.util.TodayClock
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -26,7 +29,12 @@ data class HomeUiState(
     val today: LocalDate,
     /** Today's habits in display order: to do first, done last. */
     val habits: List<HabitOnDay>,
-)
+    /** Every category by id, to name a habit's in its hold menu. */
+    val categories: Map<Long, Category> = emptyMap(),
+) {
+    /** [item]'s category, or null if it is in none. */
+    fun categoryOf(item: HabitOnDay): Category? = item.habit.categoryId?.let(categories::get)
+}
 
 /**
  * Today's habits and their ticks. When [today] moves on at midnight the query switches to the new
@@ -36,13 +44,17 @@ data class HomeUiState(
 class HomeViewModel(
     private val habitDao: HabitDao,
     private val completionDao: CompletionDao,
+    categoryDao: CategoryDao,
     private val today: StateFlow<LocalDate>,
 ) : ViewModel() {
 
     /** Null until the first read completes, so Home doesn't flash its empty message. */
     val state: StateFlow<HomeUiState?> =
-        today.flatMapLatest { day ->
-            habitDao.observeDueOn(day).map { habits -> HomeUiState(day, orderForHome(habits)) }
+        combine(
+            today.flatMapLatest { day -> habitDao.observeDueOn(day).map { day to it } },
+            categoryDao.observeAll(),
+        ) { (day, habits), categories ->
+            HomeUiState(day, orderForHome(habits), categories.associateBy { it.id })
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
@@ -76,6 +88,7 @@ class HomeViewModel(
                 HomeViewModel(
                     habitDao = db.habitDao(),
                     completionDao = db.completionDao(),
+                    categoryDao = db.categoryDao(),
                     today = TodayClock.instance.today,
                 )
             }

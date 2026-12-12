@@ -4,6 +4,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.reevan.reevzhabitz.data.AppSettings
+import com.reevan.reevzhabitz.data.Category
 import com.reevan.reevzhabitz.data.Completion
 import com.reevan.reevzhabitz.data.Habit
 import com.reevan.reevzhabitz.data.HabitDatabase
@@ -290,7 +291,12 @@ class HabitDatabaseTest {
 
     @Test
     fun editingAHabit_keepsItsHistoryAndScheduleIntact() = runBlocking {
-        val original = habit("Before").copy(startDate = day.minusDays(30), createdAt = 1_234L)
+        val cardio = db.categoryDao().insert(Category(name = "Cardio", colorKey = "coral", iconKey = "run"))
+        val original = habit("Before").copy(
+            startDate = day.minusDays(30),
+            createdAt = 1_234L,
+            categoryId = cardio,
+        )
         val id = db.habitDao().insert(original)
         val other = db.habitDao().insert(habit("Other"))
         val ticked = (0L..30L step 2).map { day.minusDays(it) }
@@ -307,6 +313,7 @@ class HabitDatabaseTest {
             minimalDescription = "A little.",
             colorKey = "green",
             iconKey = "coffee",
+            categoryId = null,
         ).applyTo(stored)
         db.habitDao().update(edited)
 
@@ -319,6 +326,7 @@ class HabitDatabaseTest {
         assertEquals(stored.createdAt, after.createdAt)
         assertEquals(stored.deletedOn, after.deletedOn)
         assertEquals("A little.", after.minimalDescription)
+        assertNull(after.categoryId)
         assertEquals(
             (ticked + day.plusDays(1)).toSet(),
             db.completionDao().observeDatesFor(id).first().toSet(),
@@ -400,5 +408,106 @@ class HabitDatabaseTest {
         assertTrue(due.getValue(walk).done)
         assertFalse(due.getValue(walk).minimal)
         assertEquals(0, due.getValue(walk).minimalUsed)
+    }
+
+    // ---- Categories --------------------------------------------------------------------------
+
+    private fun category(name: String) = Category(name = name, colorKey = "coral", iconKey = "run")
+
+    private suspend fun categoryOf(id: Long): Long? = db.habitDao().getById(id)!!.categoryId
+
+    @Test
+    fun category_createdWithItsHabits_andAHabitInAnotherMovesIn() = runBlocking {
+        val walk = db.habitDao().insert(habit("Walk"))
+        val run = db.habitDao().insert(habit("Run"))
+        val read = db.habitDao().insert(habit("Read"))
+
+        val fitness = db.categoryDao().create(category("Fitness"), listOf(walk, run))
+        assertEquals(fitness, categoryOf(walk))
+        assertEquals(fitness, categoryOf(run))
+        assertNull(categoryOf(read))
+        assertEquals(setOf(walk, run), db.categoryDao().activeHabitIds(fitness).toSet())
+
+        // A habit is in one category: taking it into another takes it out of the first.
+        val cardio = db.categoryDao().create(category("Cardio"), listOf(run))
+        assertEquals(cardio, categoryOf(run))
+        assertEquals(listOf(walk), db.categoryDao().activeHabitIds(fitness))
+
+        // And a category may be empty.
+        val empty = db.categoryDao().create(category("Empty"), emptyList())
+        assertEquals(emptyList<Long>(), db.categoryDao().activeHabitIds(empty))
+        assertEquals(
+            listOf("Cardio", "Empty", "Fitness"),
+            db.categoryDao().observeAll().first().map { it.name },
+        )
+    }
+
+    @Test
+    fun category_save_renamesAndSetsItsActiveHabits_removedOnesStay() = runBlocking {
+        val walk = db.habitDao().insert(habit("Walk"))
+        val run = db.habitDao().insert(habit("Run"))
+        val gone = db.habitDao().insert(habit("Gone"))
+        val other = db.habitDao().insert(habit("Other"))
+        val cardio = db.categoryDao().create(category("Cardio"), listOf(walk, run, gone))
+        val reading = db.categoryDao().create(category("Reading"), listOf(other))
+        db.habitDao().remove(listOf(gone), keepStats = true, today = day)
+
+        db.categoryDao().save(
+            Category(id = cardio, name = "Running", colorKey = "sky", iconKey = "walk"),
+            listOf(run, other),
+        )
+
+        assertEquals(
+            Category(cardio, "Running", "sky", "walk"),
+            db.categoryDao().getById(cardio),
+        )
+        assertNull(categoryOf(walk))           // unticked: out
+        assertEquals(cardio, categoryOf(run))  // still in
+        assertEquals(cardio, categoryOf(other)) // moved in from Reading
+        assertEquals(cardio, categoryOf(gone)) // removed: keeps it for Statistics
+        assertEquals(emptyList<Long>(), db.categoryDao().activeHabitIds(reading))
+    }
+
+    @Test
+    fun category_delete_leavesItsHabitsAndTheirHistory_withNoCategory() = runBlocking {
+        val walk = db.habitDao().insert(habit("Walk"))
+        val gone = db.habitDao().insert(habit("Gone"))
+        db.completionDao().markDone(Completion(walk, day))
+        db.completionDao().markMinimal(gone, day)
+        val cardio = db.categoryDao().create(category("Cardio"), listOf(walk, gone))
+        db.habitDao().remove(listOf(gone), keepStats = true, today = day.plusDays(1))
+        val before = completionCount()
+
+        db.categoryDao().delete(cardio)
+
+        assertNull(db.categoryDao().getById(cardio))
+        assertNull(categoryOf(walk))
+        assertNull(categoryOf(gone))
+        assertEquals("Walk", db.habitDao().getById(walk)!!.name)
+        assertEquals(day.plusDays(1), db.habitDao().getById(gone)!!.deletedOn)
+        assertEquals(before, completionCount())
+    }
+
+    @Test
+    fun category_statsQueries_coverEveryHabitInIt_removedOnesToo() = runBlocking {
+        val walk = db.habitDao().insert(habit("Walk"))
+        val gone = db.habitDao().insert(habit("Gone"))
+        val outside = db.habitDao().insert(habit("Outside"))
+        val cardio = db.categoryDao().create(category("Cardio"), listOf(walk, gone))
+        db.completionDao().markDone(Completion(walk, day))
+        db.completionDao().markMinimal(gone, day.plusDays(1))
+        db.completionDao().markDone(Completion(outside, day))
+        db.habitDao().remove(listOf(gone), keepStats = true, today = day.plusDays(2))
+
+        assertEquals(
+            setOf(walk, gone),
+            db.habitDao().observeInCategory(cardio).first().map { it.id }.toSet(),
+        )
+        assertEquals(
+            setOf(Completion(walk, day), Completion(gone, day.plusDays(1), minimal = true)),
+            db.completionDao().observeForCategory(cardio).first().toSet(),
+        )
+        assertEquals("Cardio", db.categoryDao().observeById(cardio).first()!!.name)
+        assertNull(db.categoryDao().observeById(9999).first())
     }
 }

@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.reevan.reevzhabitz.R
 import com.reevan.reevzhabitz.data.Weekdays
@@ -43,8 +44,8 @@ import com.reevan.reevzhabitz.util.toDatePickerMillis
 import java.time.LocalDate
 
 /**
- * Add Habit: name, description, minimal version, start date, colour and icon, then Create — which saves the habit
- * and returns to the Menu via [onCreated].
+ * Add Habit: name, description, minimal version, start date, category (optional), colour and icon,
+ * then Create — which saves the habit and returns to the Menu via [onCreated].
  *
  * The icon at the bottom left opens its Advanced options page ([onOpenOptions]; the weekdays the
  * habit is due on). That page is this same screen with [showingOptions] set — the shell shows
@@ -65,6 +66,8 @@ fun AddHabitScreen(
     var minimalDescription by rememberSaveable { mutableStateOf("") }
     var colorKey by rememberSaveable { mutableStateOf<String?>(null) }
     var iconKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var categoryId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val categories by viewModel.categories.collectAsStateWithLifecycle()
     // The date the user picked, as an epoch day (Bundle-friendly), or null while they have not
     // picked one, in which case the start follows "tomorrow" even if the form stays open past
     // midnight.
@@ -83,6 +86,7 @@ fun AddHabitScreen(
         iconKey = iconKey,
         startDate = startDateFor(pickedStartEpochDay, today),
         days = Weekdays.fromMask(dayMask),
+        categoryId = categoryId,
     )
     if (showingOptions) {
         AdvancedOptionsPage(
@@ -110,6 +114,9 @@ fun AddHabitScreen(
             onColorChange = { colorKey = it },
             iconKey = iconKey,
             onIconChange = { iconKey = it },
+            categories = categories,
+            categoryId = categoryId,
+            onCategoryChange = { categoryId = it },
             afterDescription = {
                 Column {
                     FormSectionTitle(title = "Start from")

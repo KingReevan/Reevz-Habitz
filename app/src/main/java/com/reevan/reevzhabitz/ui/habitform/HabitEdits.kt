@@ -6,7 +6,8 @@ import com.reevan.reevzhabitz.util.capitalizeWords
 /**
  * What the Edit Habit editor holds. Only these fields are editable; start date, weekdays, creation
  * time and deletion state always carry over from the original untouched. None of them feeds the
- * statistics, so editing never changes a habit's history.
+ * habit's statistics, so editing never changes its history. (Moving it to another [categoryId]
+ * moves its history into that category's statistics, by design.)
  */
 data class HabitEdits(
     val name: String,
@@ -14,6 +15,8 @@ data class HabitEdits(
     val minimalDescription: String,
     val colorKey: String,
     val iconKey: String,
+    /** Its category; null for none, which is allowed. */
+    val categoryId: Long?,
 ) {
     /**
      * Same rule as Add Habit: every field filled in. A habit from before minimal completion has no
@@ -32,6 +35,7 @@ data class HabitEdits(
         minimalDescription = minimalDescription.trim(),
         colorKey = colorKey,
         iconKey = iconKey,
+        categoryId = categoryId,
     )
 
     /** Whether saving would change anything. */
@@ -44,6 +48,7 @@ data class HabitEdits(
             minimalDescription = habit.minimalDescription,
             colorKey = habit.colorKey,
             iconKey = habit.iconKey,
+            categoryId = habit.categoryId,
         )
     }
 }

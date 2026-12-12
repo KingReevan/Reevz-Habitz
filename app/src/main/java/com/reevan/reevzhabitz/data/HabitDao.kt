@@ -104,6 +104,10 @@ interface HabitDao {
     @Query("SELECT * FROM habits WHERE id = :id")
     fun observeById(id: Long): Flow<Habit?>
 
+    /** Every habit in the category, removed ones (with their stats kept) included. */
+    @Query("SELECT * FROM habits WHERE categoryId = :categoryId")
+    fun observeInCategory(categoryId: Long): Flow<List<Habit>>
+
     /** Removed habits whose stats were kept — Statistics' "Deleted" section. */
     @Query("SELECT * FROM habits WHERE deletedOn IS NOT NULL")
     fun observeDeleted(): Flow<List<Habit>>

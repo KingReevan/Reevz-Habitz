@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.reevan.reevzhabitz.data.Category
 import com.reevan.reevzhabitz.ui.theme.HabitColors
 import com.reevan.reevzhabitz.ui.theme.HabitIcons
 
@@ -76,11 +77,12 @@ fun HabitFormScaffold(
 }
 
 /**
- * Name, description, minimal version, colour and icon — the fields Add and Edit have in common.
+ * Name, description, minimal version, category, colour and icon — the fields Add and Edit have in
+ * common.
  *
  * [afterDescription] is a slot between the text fields and the pickers, for fields a screen adds
  * of its own (Add Habit's Start From). It sits above the colour and icon grids because they are
- * tall: anything below them is a long scroll away.
+ * tall: anything below them is a long scroll away. So does the category, for the same reason.
  */
 @Composable
 fun HabitDetailsFields(
@@ -93,14 +95,33 @@ fun HabitDetailsFields(
     onColorChange: (String) -> Unit,
     iconKey: String?,
     onIconChange: (String) -> Unit,
+    categories: List<Category>,
+    categoryId: Long?,
+    onCategoryChange: (Long?) -> Unit,
     afterDescription: @Composable () -> Unit = {},
 ) {
-    val color = colorKey?.let(HabitColors::forKey)
-
     HabitNameField(state = name)
     HabitDescriptionField(value = description, onValueChange = onDescriptionChange)
     HabitMinimalField(value = minimalDescription, onValueChange = onMinimalDescriptionChange)
     afterDescription()
+    HabitCategoryField(categories = categories, selectedId = categoryId, onSelect = onCategoryChange)
+    ColorAndIconFields(
+        colorKey = colorKey,
+        onColorChange = onColorChange,
+        iconKey = iconKey,
+        onIconChange = onIconChange,
+    )
+}
+
+/** The colour swatches and icon tiles, each under its heading: a habit's, or a category's. */
+@Composable
+fun ColorAndIconFields(
+    colorKey: String?,
+    onColorChange: (String) -> Unit,
+    iconKey: String?,
+    onIconChange: (String) -> Unit,
+) {
+    val color = colorKey?.let(HabitColors::forKey)
 
     Column {
         FormSectionTitle(

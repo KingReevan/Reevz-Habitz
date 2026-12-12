@@ -35,6 +35,19 @@ class HabitEditsTest {
         assertTrue(unchanged.copy(minimalDescription = "One glass.").changes(original))
         assertTrue(unchanged.copy(colorKey = "teal").changes(original))
         assertTrue(unchanged.copy(iconKey = "coffee").changes(original))
+        assertTrue(unchanged.copy(categoryId = 3).changes(original))
+    }
+
+    @Test
+    fun category_movesAndClears_andIsKeptWhenUntouched() {
+        val inCardio = original.copy(categoryId = 3)
+        assertEquals(3L, HabitEdits.from(inCardio).applyTo(inCardio).categoryId)
+        assertEquals(5L, HabitEdits.from(inCardio).copy(categoryId = 5).applyTo(inCardio).categoryId)
+        // No category is a valid choice, and saving it takes the habit out of its category.
+        val cleared = HabitEdits.from(inCardio).copy(categoryId = null)
+        assertTrue(cleared.isComplete)
+        assertTrue(cleared.changes(inCardio))
+        assertEquals(null, cleared.applyTo(inCardio).categoryId)
     }
 
     @Test
@@ -53,6 +66,7 @@ class HabitEditsTest {
             minimalDescription = " Round the block. ",
             colorKey = "coral",
             iconKey = "run",
+            categoryId = 9,
         ).applyTo(original.copy(deletedOn = null))
 
         assertEquals("Go For A Run", edited.name)
@@ -60,6 +74,7 @@ class HabitEditsTest {
         assertEquals("Round the block.", edited.minimalDescription)
         assertEquals("coral", edited.colorKey)
         assertEquals("run", edited.iconKey)
+        assertEquals(9L, edited.categoryId)
         // Not editable: identity, schedule and creation time carry over untouched.
         assertEquals(original.id, edited.id)
         assertEquals(original.startDate, edited.startDate)

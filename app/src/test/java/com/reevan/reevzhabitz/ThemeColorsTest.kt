@@ -54,6 +54,7 @@ class ThemeColorsTest {
             val extra = mode.habitzColors()
             assertContrast(3.0, extra.done, bg, "$mode done")
             assertContrast(3.0, extra.missed, bg, "$mode missed")
+            assertContrast(3.0, extra.partial, bg, "$mode partly done")
             assertContrast(1.5, extra.todayRing, bg, "$mode today ring")
             assertEquals(mode.isDark, extra.isDark)
         }
@@ -126,6 +127,20 @@ class ThemeColorsTest {
                 (x.green - y.green).toDouble().pow(2) +
                 (x.blue - y.blue).toDouble().pow(2),
         )
+    }
+
+    @Test
+    fun partlyDoneAmber_isReadable_andUnlikeTodaysRingAndMissed() {
+        // A category's partly done day is amber: never to be mistaken for the yellow ring around
+        // today or for a red missed day.
+        ThemeMode.entries.forEach { mode ->
+            val extra = mode.habitzColors()
+            assertContrast(4.5, readableOn(extra.partial), extra.partial, "$mode partly done number")
+            listOf("today ring" to extra.todayRing, "missed" to extra.missed).forEach { (what, other) ->
+                val gap = difference(extra.partial, other)
+                assertTrue("partly done vs $what in $mode: %.1f".format(gap), gap >= 20.0)
+            }
+        }
     }
 
     @Test
