@@ -14,14 +14,36 @@ interface CompletionDao {
 
     /**
      * Ticking an already-ticked habit is a no-op, not an error: the tick already there — full or
-     * minimal — stays as it is. Returns -1 when it was already ticked.
+     * minimal — stays as it is. Returns -1 when it was already ticked. A new tick goes up to the
+     * cloud at the next sync (`dirty`), and an untick of the same day waiting to go up is dropped.
      */
-    @Insert(onConflict = OnConflictStrategy.IGNORE)
-    suspend fun markDone(completion: Completion): Long
+    @Transaction
+    suspend fun markDone(completion: Completion): Long {
+        val inserted = insertIfNew(completion.copy(dirty = 1))
+        if (inserted != -1L) forgetUntick(completion.habitId, completion.date)
+        return inserted
+    }
 
-    /** Unticks a day, full or minimal. A minimal one goes back into that month's allowance. */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIfNew(completion: Completion): Long
+
+    @Query("DELETE FROM erased_completions WHERE habitId = :habitId AND date = :date")
+    suspend fun forgetUntick(habitId: Long, date: LocalDate)
+
+    /**
+     * Unticks a day, full or minimal. A minimal one goes back into that month's allowance. The
+     * untick is remembered until the cloud has heard (`erased_completions`).
+     */
+    @Transaction
+    suspend fun markNotDone(habitId: Long, date: LocalDate) {
+        if (deleteTick(habitId, date) > 0) rememberUntick(ErasedCompletion(habitId, date))
+    }
+
     @Query("DELETE FROM completions WHERE habitId = :habitId AND date = :date")
-    suspend fun markNotDone(habitId: Long, date: LocalDate)
+    suspend fun deleteTick(habitId: Long, date: LocalDate): Int
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun rememberUntick(untick: ErasedCompletion)
 
     /**
      * Home's "Minimal completion": ticks [habitId] as done minimally on [date], if it has one of

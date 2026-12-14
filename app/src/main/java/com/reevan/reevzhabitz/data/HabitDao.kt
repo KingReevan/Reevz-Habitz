@@ -9,23 +9,33 @@ import kotlinx.coroutines.flow.Flow
 import java.time.LocalDate
 import java.time.YearMonth
 
-/** Queries for specific screens are added in the phase that builds that screen. */
+/**
+ * Queries for specific screens are added in the phase that builds that screen.
+ *
+ * Cloud sync: every write a screen makes here counts one more change for the cloud (`dirty`), and
+ * a habit deleted for good is remembered in `erased_rows` until the cloud has heard. Use these
+ * methods, not [insert] / [updateRow], for anything a screen does.
+ */
 @Dao
 interface HabitDao {
 
+    /** Stores [habit] exactly as given, `dirty` included. For tests and the cloud sync's own writes. */
     @Insert
     suspend fun insert(habit: Habit): Long
 
     /** Add Habit's insert: the new habit goes above every other on Home. */
     @Transaction
     suspend fun insertOnTop(habit: Habit): Long =
-        insert(habit.copy(homePosition = (topHomePosition() ?: 1) - 1))
+        insert(habit.copy(homePosition = (topHomePosition() ?: 1) - 1, dirty = 1))
 
     /** The first place on Home among active habits; null with none. */
     @Query("SELECT MIN(homePosition) FROM habits WHERE deletedOn IS NULL")
     suspend fun topHomePosition(): Int?
 
-    @Query("UPDATE habits SET homePosition = :position WHERE id = :id")
+    @Query(
+        "UPDATE habits SET homePosition = :position, dirty = dirty + 1 " +
+            "WHERE id = :id AND homePosition != :position",
+    )
     suspend fun setHomePosition(id: Long, position: Int)
 
     /**
@@ -38,13 +48,46 @@ interface HabitDao {
     }
 
     /**
-     * Rewrites the row in place (SQL UPDATE), so the habit keeps its id and every completion keyed
-     * to it — editing a habit never touches its statistics. Never change this to an insert with
-     * OnConflictStrategy.REPLACE: SQLite implements REPLACE as delete-then-insert, and the delete
-     * would cascade and wipe the habit's whole history.
+     * Edit Habit's save: rewrites only what Edit can change — name, description, minimal version,
+     * category, colour and icon — in place (SQL UPDATE), so the habit keeps its id, schedule,
+     * place and every completion keyed to it: editing a habit never touches its statistics. Only
+     * those fields, so a change pulled from the cloud while the editor was open (its place on
+     * Home, or its removal on another device) is never undone by the save.
+     *
+     * Never change this to an insert with OnConflictStrategy.REPLACE: SQLite implements REPLACE as
+     * delete-then-insert, and the delete would cascade and wipe the habit's whole history.
+     */
+    suspend fun update(habit: Habit) = updateDetails(
+        id = habit.id,
+        name = habit.name,
+        description = habit.description,
+        minimalDescription = habit.minimalDescription,
+        categoryId = habit.categoryId,
+        colorKey = habit.colorKey,
+        iconKey = habit.iconKey,
+    )
+
+    @Query(
+        "UPDATE habits SET name = :name, description = :description, " +
+            "minimalDescription = :minimalDescription, categoryId = :categoryId, " +
+            "colorKey = :colorKey, iconKey = :iconKey, dirty = dirty + 1 WHERE id = :id",
+    )
+    suspend fun updateDetails(
+        id: Long,
+        name: String,
+        description: String,
+        minimalDescription: String,
+        categoryId: Long?,
+        colorKey: String,
+        iconKey: String,
+    )
+
+    /**
+     * Rewrites the whole row in place, exactly as given (`dirty` included). For tests and the
+     * cloud sync's own writes; a screen's edit is [update]. Never REPLACE (see [update]).
      */
     @Update
-    suspend fun update(habit: Habit)
+    suspend fun updateRow(habit: Habit)
 
     @Query("SELECT * FROM habits WHERE id = :id")
     suspend fun getById(id: Long): Habit?
@@ -121,18 +164,39 @@ interface HabitDao {
      * Statistics.
      */
     @Query(
-        "UPDATE habits SET deletedOn = :on " +
+        "UPDATE habits SET deletedOn = :on, dirty = dirty + 1 " +
             "WHERE id IN (:ids) AND deletedOn IS NULL AND startDate <= :on",
     )
     suspend fun softDeleteStarted(ids: List<Long>, on: LocalDate)
 
     /** Deletes those of [ids] that haven't started by [on] — they have no history to keep. */
+    @Transaction
+    suspend fun hardDeleteNotStarted(ids: List<Long>, on: LocalDate) {
+        rememberErasedNotStarted(ids, on)
+        deleteNotStarted(ids, on)
+    }
+
+    @Query(
+        "INSERT OR IGNORE INTO erased_rows (uuid, kind) " +
+            "SELECT uuid, 'habit' FROM habits WHERE id IN (:ids) AND startDate > :on",
+    )
+    suspend fun rememberErasedNotStarted(ids: List<Long>, on: LocalDate)
+
     @Query("DELETE FROM habits WHERE id IN (:ids) AND startDate > :on")
-    suspend fun hardDeleteNotStarted(ids: List<Long>, on: LocalDate)
+    suspend fun deleteNotStarted(ids: List<Long>, on: LocalDate)
 
     /** Deletes habits for good. Their completions go with them (ON DELETE CASCADE). */
+    @Transaction
+    suspend fun hardDelete(ids: List<Long>) {
+        rememberErased(ids)
+        deleteRows(ids)
+    }
+
+    @Query("INSERT OR IGNORE INTO erased_rows (uuid, kind) SELECT uuid, 'habit' FROM habits WHERE id IN (:ids)")
+    suspend fun rememberErased(ids: List<Long>)
+
     @Query("DELETE FROM habits WHERE id IN (:ids)")
-    suspend fun hardDelete(ids: List<Long>)
+    suspend fun deleteRows(ids: List<Long>)
 
     /**
      * Remove Habit's single entry point. With [keepStats] the habits are only marked removed as of
@@ -157,6 +221,18 @@ interface HabitDao {
      * Settings' "Clear deleted stats": permanently deletes every removed habit and, by cascade,
      * all of its completions. Active habits are untouched. Returns how many habits were deleted.
      */
+    @Transaction
+    suspend fun purgeDeleted(): Int {
+        rememberErasedRemoved()
+        return deleteRemoved()
+    }
+
+    @Query(
+        "INSERT OR IGNORE INTO erased_rows (uuid, kind) " +
+            "SELECT uuid, 'habit' FROM habits WHERE deletedOn IS NOT NULL",
+    )
+    suspend fun rememberErasedRemoved()
+
     @Query("DELETE FROM habits WHERE deletedOn IS NOT NULL")
-    suspend fun purgeDeleted(): Int
+    suspend fun deleteRemoved(): Int
 }

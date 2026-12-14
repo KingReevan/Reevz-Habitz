@@ -22,11 +22,19 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <!--
-        No backups, by the owner's choice: habit data never leaves the phone. allowBackup="false"
-        stops Google Drive backup; on Android 12+ it does not stop device-to-device transfer when
-        setting up a new phone, so data_extraction_rules excludes everything from both.
+        INTERNET: only for the cloud backup and sync, and only once signed in, in Settings.
+        Signed out, nothing leaves the phone.
+    -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!--
+        No Android backups, by the owner's choice: the cloud copy is the app's own (Settings >
+        Cloud backup). allowBackup="false" stops Google Drive backup; on Android 12+ it does not
+        stop device-to-device transfer when setting up a new phone, so data_extraction_rules
+        excludes everything from both (the cloud session in shared prefs included).
     -->
     <application
+        android:name=".ReevzHabitzApplication"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"

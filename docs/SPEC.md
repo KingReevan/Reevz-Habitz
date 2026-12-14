@@ -212,3 +212,21 @@ After user clicks on the `Settings` button in the Menu they will be taken to thi
 Aside from the theme toggle, the settings section will also have an option called 'Clear deleted stats'. On clicking it, it will inform user that the stats of deleted habits will be cleared completely. User will then confirm after the warning and all the statistics associated with previous (now deleted) habits will be deleted from the Database.
 
 The settings section will only have these 2 buttons for now.
+
+> **Added 2026-12-14 — cloud backup and sync.** Asked for in these words:
+> "I want you to add Neon DB cloud sync to this app. You must do it exactly as how it is done with this app: C:\Users\reeva\AndroidStudioProjects\ReevzActz". Neon project: **the same one as Reevz Actz** (owner's choice), so one account works for both apps.
+>
+> Between Theme and Data, Settings has a **Cloud backup** section, as in Reevz Actz. Signed out, "Back up and sync" has a **Sign in** button that opens a sign-in dialog (email and password, or "Create an account"); signed in, it shows the email, how syncing is going ("Synced at 1:43 PM", "Syncing…", "Offline. Changes sync when you're back online.") and **Sign out**. The app works exactly the same signed out — nothing leaves the phone until you sign in.
+> - *What syncs:* habits (everything about them: name, description, minimal version, colour, icon, start date, weekdays, place in Habit Order, category, removed with stats kept), ticks (full and minimal, and unticking) and categories. Not the theme, the old list sort or the timers — they are per device.
+> - *Signing in* sends everything on the phone up to the account and brings the account's habits down, so two phones signing into one account end up with both sets. *Signing out* keeps everything on the phone.
+> - *When:* a moment after each change; when the app comes on screen; and every minute while it's on screen, to bring in another device's changes. Changes made offline wait and go up later. No background sync while the app is closed (as in Reevz Actz).
+> - *Conflicts (my default; not asked):* the last change to reach the cloud wins, per habit, tick or category, and a change here that hasn't gone up yet is kept over the cloud's older one. **Except deletions:** a habit removed without its stats, a cleared deleted habit, or a deleted category stays deleted everywhere, even if another device edited it meanwhile.
+>
+> So Settings now has three things: the theme, Cloud backup, and Clear deleted stats.
+
+---
+## Desktop app
+
+> **Added 2026-12-14.** Asked for in these words: "C:\Users\reeva\OneDrive\Desktop\reevz_habitz_desktop now make the desktop app for reevz habitz. Just like how reevz actz had. Put the shortcut in my desktop: C:\Users\reeva\OneDrive\Desktop. Make sure the syncing works"
+>
+> Built like Reevz Actz's desktop app: a small local app in `C:\Users\reeva\OneDrive\Desktop\reevz_habitz_desktop`, opened from the "Reevz Habitz" shortcut on the desktop, in a window of its own. It has every screen of this app that syncs — Home (tick, hold or right-click for a minimal completion), Add / Remove / Edit Habit, Habit Order, Categories, Statistics and Settings — with the same rules, and syncs with the phone through the same account. **No Timer** (owner's choice: timers are per device and don't sync). Its theme is its own, like the phone's.

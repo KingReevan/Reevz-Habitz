@@ -1,5 +1,4 @@
 package com.reevan.reevzhabitz
-
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
@@ -25,8 +24,12 @@ import com.reevan.reevzhabitz.ui.theme.ReevzHabitzTheme
 import com.reevan.reevzhabitz.ui.theme.isDark
 import com.reevan.reevzhabitz.util.TodayClock
 import com.reevan.reevzhabitz.util.clockChanges
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+
+/** How often to look for changes from other devices while the app is on screen. */
+private const val CLOUD_CHECK_MILLIS = 60_000L
 
 class MainActivity : ComponentActivity() {
 
@@ -50,6 +53,18 @@ class MainActivity : ComponentActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 clockChanges(this@MainActivity).collectLatest {
                     TodayClock.instance.tickAtMidnight()
+                }
+            }
+        }
+
+        // Cloud sync (if signed in): on coming on screen, then every minute while here, to bring in
+        // changes made on another device. Changes made here sync by themselves, just after.
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                val cloud = (application as ReevzHabitzApplication).cloud
+                while (true) {
+                    cloud.syncSoon()
+                    delay(CLOUD_CHECK_MILLIS)
                 }
             }
         }

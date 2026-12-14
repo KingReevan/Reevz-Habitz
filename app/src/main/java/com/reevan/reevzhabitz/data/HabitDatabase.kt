@@ -6,6 +6,7 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
+import androidx.room.migration.Migration
 
 /**
  * Schema history:
@@ -19,6 +20,9 @@ import androidx.room.TypeConverters
  * - v5: `categories` and `habits.categoryId` (null = no category, so every habit starts in none).
  *   Auto-migrated: a new table and a plain added column, so `habits` is never rebuilt (see
  *   [Category] for why there is no foreign key).
+ * - v6: cloud sync — `uuid` on habits and categories, `dirty` on them and on completions, and
+ *   `erased_rows` / `erased_completions` for deletions not yet sent. Hand-written:
+ *   [MIGRATION_5_6] (each existing row needs its own uuid); still only added columns and tables.
  *
  * v1 has been on the phone, holding real habit history, since 2026-10-03: it is frozen. Never
  * edit it in place — every schema change is a version bump plus a migration here. Adding a
@@ -32,8 +36,10 @@ import androidx.room.TypeConverters
         Completion::class,
         AppSettings::class,
         Category::class,
+        ErasedRow::class,
+        ErasedCompletion::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
@@ -53,6 +59,8 @@ abstract class HabitDatabase : RoomDatabase() {
 
     abstract fun categoryDao(): CategoryDao
 
+    abstract fun syncDao(): SyncDao
+
     companion object {
         private const val NAME = "reevz-habitz.db"
 
@@ -65,7 +73,10 @@ abstract class HabitDatabase : RoomDatabase() {
                     context.applicationContext,
                     HabitDatabase::class.java,
                     NAME,
-                ).build().also { instance = it }
+                ).addMigrations(*MIGRATIONS).build().also { instance = it }
             }
+
+        /** The hand-written migrations (the rest are auto-migrations, above). */
+        val MIGRATIONS: Array<Migration> get() = arrayOf(MIGRATION_5_6)
     }
 }

@@ -1,6 +1,8 @@
 package com.reevan.reevzhabitz.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
 /**
@@ -15,7 +17,7 @@ import androidx.room.PrimaryKey
  * rebuild puts the whole history at risk. Instead [CategoryDao.delete] clears its habits'
  * `categoryId` itself, and a `categoryId` that matches no category reads as "no category".
  */
-@Entity(tableName = "categories")
+@Entity(tableName = "categories", indices = [Index(value = ["uuid"], unique = true)])
 data class Category(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
@@ -23,4 +25,10 @@ data class Category(
     val colorKey: String,
     /** Key into the habit icon set, like [Habit.iconKey]. */
     val iconKey: String,
+    /** Its id on every device and in the cloud (v6); see [Habit.uuid]. */
+    @ColumnInfo(defaultValue = "")
+    val uuid: String = newUuid(),
+    /** Changes the cloud hasn't had yet; see [Habit.dirty]. */
+    @ColumnInfo(defaultValue = "0")
+    val dirty: Int = 0,
 )

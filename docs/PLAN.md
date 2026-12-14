@@ -20,6 +20,8 @@ change → build/test → report). At the end of every phase, update "Current pr
 | + | Habit Order (added 2026-11-10) | Menu > Habit Order: drag habits into the order Home shows them; Home's sort button removed (schema v3) | ✅ |
 | + | Minimal completion (added 2026-12-07) | Hold a habit on Home > "Minimal completion": done minimally, 4 per habit per month; minimal version set in Add / Edit; green ring in Statistics, in the streak but not in Days done (schema v4) | ✅ |
 | + | Categories (added 2026-12-12) | Menu > Categories: create / edit / delete categories (name, colour, icon) and tick their habits; optional Category field in Add / Edit; category heading in Home's hold menu; a stats page per category, behind a Habits / Categories toggle in Statistics (schema v5) | ✅ |
+| + | Cloud sync (added 2026-12-14) | Settings > Cloud backup: sign in (Neon Auth, the Reevz Actz project) to back up and sync habits, ticks and categories through the Neon Data API, as Reevz Actz does (schema v6) | ✅ |
+| + | Desktop app (added 2026-12-14) | `OneDrive\Desktop\reevz_habitz_desktop`, like Reevz Actz's desktop app: every syncing screen (no Timer), synced with the phone through the same Neon account; "Reevz Habitz" shortcut on the desktop | ✅ built; the emulator↔desktop end-to-end check still to run |
 
 ---
 
@@ -53,6 +55,7 @@ colours and icons.
 | T2 | Navigation | **Hand-rolled back stack** (sealed `Destination` list in `ReevzHabitzApp`, `BackHandler`, saveable) | Max depth is 4 (Home › Menu › Edit › editor) with one argument (habit id). A ~40-line stack beats adding Navigation Compose + kotlinx-serialization. Revisit if it grows. |
 | T3 | Habit icons | **~40 vector drawables** in `res/drawable/habit_*.xml`, sourced from Google's Material Symbols (Apache 2.0) | Same approach as Reevz Mealz's `ic_*.xml`. `material-icons-extended` is no longer maintained and adds thousands of icons we won't use. |
 | T4 | Storing colour & icon | **Stable string keys** (`"teal"`, `"dumbbell"`), not ARGB ints or resource IDs | Resource IDs change between builds. Keys let each colour have light/dark variants, so a habit name stays readable as text in every theme. |
+| T5 | Cloud sync (2026-12-14) | **Copy Reevz Actz:** Neon Auth (email + password) and the Neon Data API, over `HttpURLConnection` + `org.json` — no new library. Same Neon project as Actz (owner's choice): tables `habits`, `habit_completions`, `habit_categories`, each row owned by `user_id` under row-level security. | Asked for in so many words ("exactly as how it is done with this app"). Deletions are kept in their own small tables (`erased_rows`, `erased_completions`) rather than a `deleted` column, so no existing screen query changed. A deleted habit or category stays deleted ("delete wins"): pushes never send `deleted`, and deletions go up as a separate PATCH. |
 
 ---
 
@@ -76,11 +79,14 @@ habits
   homePosition INTEGER   -- v3: place on Home from Habit Order, lowest first; new habits go on top
   minimalDescription TEXT -- v4: the minimal version; required for new habits, "" on older ones
   categoryId   INTEGER?  -- v5: → categories.id (no FK, so habits is never rebuilt); null = none
+  uuid         TEXT      -- v6: its id in the cloud (unique; random for older habits)
+  dirty        INTEGER   -- v6: changes not yet sent to the cloud; 0 = in sync
 
 completions                -- one row = "habit done on that day"
   habitId      INTEGER FK → habits.id ON DELETE CASCADE
   date         INTEGER   -- epoch day
   minimal      INTEGER   -- v4: 1 = done minimally (max 4 per habit per calendar month); default 0
+  dirty        INTEGER   -- v6: as on habits
   PRIMARY KEY (habitId, date)
 
 categories                 -- v5
@@ -88,6 +94,16 @@ categories                 -- v5
   name         TEXT      -- unique ignoring case (checked by the form), title-cased like habits
   colorKey     TEXT      -- key into HabitColors
   iconKey      TEXT      -- key into HabitIcons
+  uuid, dirty            -- v6: as on habits
+
+erased_rows                -- v6: habits / categories deleted for good, until the cloud hears
+  uuid         TEXT PK
+  kind         TEXT      -- 'habit' / 'category'
+
+erased_completions         -- v6: unticks, until the cloud hears
+  habitId      INTEGER FK → habits.id ON DELETE CASCADE
+  date         INTEGER
+  PRIMARY KEY (habitId, date)
 
 app_settings               -- single row
   themeMode    TEXT      -- LIGHT / DARK / VSCODE_DARK / TOKYO_NIGHT
@@ -101,6 +117,10 @@ app_settings               -- single row
 - **Clear deleted stats** → delete every habit with `deletedOn` set; completions cascade.
 - **Delete a category** → set its habits' `categoryId` to null, then delete the row; no habit or
   completion is touched.
+- **Cloud (v6)** → every write a screen makes adds one to the row's `dirty`; a sync sends the dirty
+  rows and clears `dirty` only if it hasn't changed meanwhile. Deleting for good, or unticking,
+  also writes an `erased_*` row, removed once the cloud has it. Nothing here is used while signed
+  out. The cloud schema is `cloud/schema.sql`.
 
 ---
 

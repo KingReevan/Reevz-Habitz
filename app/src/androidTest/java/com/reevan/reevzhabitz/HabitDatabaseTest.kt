@@ -72,7 +72,7 @@ class HabitDatabaseTest {
         assertEquals(day, stored.startDate)
         assertNull(stored.deletedOn)
 
-        db.habitDao().update(stored.copy(deletedOn = day.plusDays(5)))
+        db.habitDao().updateRow(stored.copy(deletedOn = day.plusDays(5)))
         assertEquals(day.plusDays(5), db.habitDao().getById(id)!!.deletedOn)
     }
 
@@ -80,7 +80,7 @@ class HabitDatabaseTest {
     fun observeActive_excludesSoftDeleted() = runBlocking {
         val kept = db.habitDao().insert(habit("Kept"))
         val gone = db.habitDao().insert(habit("Gone"))
-        db.habitDao().update(db.habitDao().getById(gone)!!.copy(deletedOn = day))
+        db.habitDao().updateRow(db.habitDao().getById(gone)!!.copy(deletedOn = day))
 
         assertEquals(listOf(kept), db.habitDao().observeActive().first().map { it.id })
     }
@@ -143,7 +143,7 @@ class HabitDatabaseTest {
         val startsToday = db.habitDao().insert(habit("Today").copy(startDate = day))
         db.habitDao().insert(habit("Tomorrow").copy(startDate = day.plusDays(1)))
         val deleted = db.habitDao().insert(habit("Deleted").copy(startDate = day.minusDays(3)))
-        db.habitDao().update(db.habitDao().getById(deleted)!!.copy(deletedOn = day))
+        db.habitDao().updateRow(db.habitDao().getById(deleted)!!.copy(deletedOn = day))
         db.completionDao().markDone(Completion(started, day))
         // A tick on another day must not count for this one.
         db.completionDao().markDone(Completion(startsToday, day.minusDays(1)))
@@ -195,7 +195,12 @@ class HabitDatabaseTest {
 
         val after = listOf(a, b, c).map { dao.getById(it)!! }
         assertEquals(listOf(1, 2, 0), after.map { it.homePosition })
-        assertEquals(before.map { it.copy(homePosition = 0) }, after.map { it.copy(homePosition = 0) })
+        // C kept its place, so only A and B have a change for the cloud.
+        assertEquals(listOf(1, 1, 0), after.map { it.dirty })
+        assertEquals(
+            before.map { it.copy(homePosition = 0, dirty = 0) },
+            after.map { it.copy(homePosition = 0, dirty = 0) },
+        )
         assertEquals(listOf(day), db.completionDao().observeDatesFor(b).first())
     }
 
@@ -383,7 +388,10 @@ class HabitDatabaseTest {
         val id = db.habitDao().insert(habit())
         db.completionDao().markDone(Completion(id, day))
         assertFalse(db.completionDao().markMinimal(id, day))
-        assertEquals(listOf(Completion(id, day, minimal = false)), db.completionDao().observeFor(id).first())
+        assertEquals(
+            listOf(Completion(id, day, minimal = false, dirty = 1)),
+            db.completionDao().observeFor(id).first(),
+        )
 
         // And a full tick on a day done minimally leaves it minimal.
         assertTrue(db.completionDao().markMinimal(id, day.plusDays(1)))
@@ -451,16 +459,17 @@ class HabitDatabaseTest {
         val cardio = db.categoryDao().create(category("Cardio"), listOf(walk, run, gone))
         val reading = db.categoryDao().create(category("Reading"), listOf(other))
         db.habitDao().remove(listOf(gone), keepStats = true, today = day)
+        val uuid = db.categoryDao().getById(cardio)!!.uuid
 
         db.categoryDao().save(
             Category(id = cardio, name = "Running", colorKey = "sky", iconKey = "walk"),
             listOf(run, other),
         )
 
-        assertEquals(
-            Category(cardio, "Running", "sky", "walk"),
-            db.categoryDao().getById(cardio),
-        )
+        val saved = db.categoryDao().getById(cardio)!!
+        assertEquals(listOf("Running", "sky", "walk"), listOf(saved.name, saved.colorKey, saved.iconKey))
+        // Still the same category everywhere: only its name, colour and icon are written.
+        assertEquals(uuid, saved.uuid)
         assertNull(categoryOf(walk))           // unticked: out
         assertEquals(cardio, categoryOf(run))  // still in
         assertEquals(cardio, categoryOf(other)) // moved in from Reading
@@ -504,10 +513,125 @@ class HabitDatabaseTest {
             db.habitDao().observeInCategory(cardio).first().map { it.id }.toSet(),
         )
         assertEquals(
-            setOf(Completion(walk, day), Completion(gone, day.plusDays(1), minimal = true)),
+            // Ticked here, so each is waiting to go up to the cloud (dirty).
+            setOf(Completion(walk, day, dirty = 1), Completion(gone, day.plusDays(1), minimal = true, dirty = 1)),
             db.completionDao().observeForCategory(cardio).first().toSet(),
         )
         assertEquals("Cardio", db.categoryDao().observeById(cardio).first()!!.name)
         assertNull(db.categoryDao().observeById(9999).first())
+    }
+
+    // ---- Cloud sync bookkeeping --------------------------------------------------------------
+
+    private suspend fun dirtyOf(id: Long) = db.habitDao().getById(id)!!.dirty
+
+    private fun erased(): Set<Pair<String, String>> =
+        db.openHelper.readableDatabase.query("SELECT kind, uuid FROM erased_rows").use {
+            buildSet { while (it.moveToNext()) add(it.getString(0) to it.getString(1)) }
+        }
+
+    private fun unticks(): Set<Pair<Long, LocalDate>> =
+        db.openHelper.readableDatabase.query("SELECT habitId, date FROM erased_completions").use {
+            buildSet { while (it.moveToNext()) add(it.getLong(0) to LocalDate.ofEpochDay(it.getLong(1))) }
+        }
+
+    @Test
+    fun everyWriteFromAScreen_countsAChangeForTheCloud_onlyWhereSomethingChanged() = runBlocking {
+        val dao = db.habitDao()
+        val a = dao.insertOnTop(habit("A"))
+        val b = dao.insertOnTop(habit("B"))
+        assertEquals(1, dirtyOf(a))
+        assertTrue(dao.getById(a)!!.uuid.isNotBlank())
+        assertTrue(dao.getById(a)!!.uuid != dao.getById(b)!!.uuid)
+
+        dao.update(dao.getById(a)!!.copy(name = "A Again"))
+        assertEquals(2, dirtyOf(a))
+
+        // Habit Order renumbers both; saving the same order again changes nothing.
+        dao.setHomeOrder(listOf(b, a))
+        assertEquals(listOf(3, 2), listOf(dirtyOf(a), dirtyOf(b)))
+        dao.setHomeOrder(listOf(b, a))
+        assertEquals(listOf(3, 2), listOf(dirtyOf(a), dirtyOf(b)))
+
+        val cardio = db.categoryDao().create(category("Cardio"), listOf(a))
+        assertEquals(1, db.categoryDao().getById(cardio)!!.dirty)
+        assertEquals(4, dirtyOf(a))
+        // Saving it with the same habits touches only the category.
+        db.categoryDao().save(db.categoryDao().getById(cardio)!!.copy(name = "Running"), listOf(a))
+        assertEquals(2, db.categoryDao().getById(cardio)!!.dirty)
+        assertEquals(4, dirtyOf(a))
+
+        db.completionDao().markDone(Completion(a, day))
+        assertEquals(1, db.syncDao().completion(a, day)!!.dirty)
+
+        dao.remove(listOf(a), keepStats = true, today = day)
+        assertEquals(5, dirtyOf(a))
+        // Waiting to go up: A, B, Running and A's tick.
+        assertEquals(4, db.syncDao().observeUnsynced().first())
+    }
+
+    @Test
+    fun deletionsForGood_areRememberedUntilTheCloudHears() = runBlocking {
+        val dao = db.habitDao()
+        val kept = dao.insertOnTop(habit("Kept"))
+        val gone = dao.insertOnTop(habit("Gone"))
+        val notStarted = dao.insertOnTop(habit("Later").copy(startDate = day.plusDays(3)))
+        val purged = dao.insertOnTop(habit("Purged"))
+        val cardio = db.categoryDao().create(category("Cardio"), listOf(kept))
+        val goneId = dao.getById(gone)!!.uuid
+        val laterId = dao.getById(notStarted)!!.uuid
+        val purgedId = dao.getById(purged)!!.uuid
+        val cardioId = db.categoryDao().getById(cardio)!!.uuid
+
+        dao.remove(listOf(gone), keepStats = false, today = day)
+        dao.remove(listOf(notStarted, purged), keepStats = true, today = day)
+        dao.purgeDeleted()
+        db.categoryDao().delete(cardio)
+
+        assertEquals(
+            setOf("habit" to goneId, "habit" to laterId, "habit" to purgedId, "category" to cardioId),
+            erased(),
+        )
+        // Kept left the category: that change goes up too.
+        assertNull(categoryOf(kept))
+        assertEquals(setOf(goneId, purgedId, laterId), db.syncDao().erased("habit").toSet())
+        db.syncDao().forgetErased(listOf(goneId, cardioId))
+        assertEquals(setOf("habit" to laterId, "habit" to purgedId), erased())
+    }
+
+    @Test
+    fun unticking_isRememberedForTheCloud_untilTickedAgain_orTheHabitGoes() = runBlocking {
+        val id = db.habitDao().insertOnTop(habit())
+        db.completionDao().markNotDone(id, day) // never ticked: nothing to tell
+        assertEquals(emptySet<Pair<Long, LocalDate>>(), unticks())
+
+        db.completionDao().markDone(Completion(id, day))
+        db.completionDao().markMinimal(id, day.plusDays(1))
+        db.completionDao().markNotDone(id, day)
+        db.completionDao().markNotDone(id, day.plusDays(1))
+        assertEquals(setOf(id to day, id to day.plusDays(1)), unticks())
+        assertEquals(
+            listOf(day, day.plusDays(1)),
+            db.syncDao().unsyncedUnticks().map { it.date }.sorted(),
+        )
+
+        db.completionDao().markDone(Completion(id, day))
+        assertEquals(setOf(id to day.plusDays(1)), unticks())
+
+        db.habitDao().remove(listOf(id), keepStats = false, today = day)
+        assertEquals(emptySet<Pair<Long, LocalDate>>(), unticks())
+    }
+
+    @Test
+    fun markSynced_onlyIfNothingChangedSince() = runBlocking {
+        val id = db.habitDao().insertOnTop(habit())
+        val sent = db.syncDao().unsyncedHabits().single()
+        db.habitDao().update(db.habitDao().getById(id)!!.copy(name = "Changed Meanwhile"))
+
+        db.syncDao().markHabitSynced(id, sent.habit.dirty)
+        assertEquals(2, dirtyOf(id))
+        db.syncDao().markHabitSynced(id, 2)
+        assertEquals(0, dirtyOf(id))
+        assertEquals(0, db.syncDao().observeUnsynced().first())
     }
 }

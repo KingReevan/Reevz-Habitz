@@ -44,15 +44,18 @@ import com.reevan.reevzhabitz.ui.theme.ReevzHabitzTheme
 import com.reevan.reevzhabitz.ui.theme.colorScheme
 import com.reevan.reevzhabitz.ui.theme.habitzColors
 
-/** Settings: the theme picker and "Clear deleted stats". */
+/** Settings: the theme picker, cloud backup and "Clear deleted stats". */
 @Composable
 fun SettingsScreen(
     modifier: Modifier = Modifier,
     preferences: PreferencesViewModel = viewModel(factory = PreferencesViewModel.Factory),
     deletedStats: DeletedStatsViewModel = viewModel(factory = DeletedStatsViewModel.Factory),
+    cloud: CloudViewModel = viewModel(factory = CloudViewModel.Factory),
 ) {
     val settings by preferences.settings.collectAsStateWithLifecycle()
     val deletedCount by deletedStats.deletedCount.collectAsStateWithLifecycle()
+    val cloudState by cloud.state.collectAsStateWithLifecycle()
+    var signingIn by rememberSaveable { mutableStateOf(false) }
     // MainActivity doesn't draw until settings have loaded, so this is never null in practice.
     val selected = settings?.themeMode ?: return
 
@@ -67,7 +70,33 @@ fun SettingsScreen(
             color = MaterialTheme.colorScheme.outlineVariant,
             modifier = Modifier.padding(vertical = 8.dp),
         )
+        SectionTitle("Cloud backup")
+        CloudRow(
+            state = cloudState,
+            onSignIn = {
+                cloud.clearError()
+                signingIn = true
+            },
+            onSignOut = cloud::signOut,
+        )
+        HorizontalDivider(
+            color = MaterialTheme.colorScheme.outlineVariant,
+            modifier = Modifier.padding(vertical = 8.dp),
+        )
         ClearDeletedStats(count = deletedCount, onClear = deletedStats::clearDeletedStats)
+    }
+
+    if (signingIn) {
+        SignInDialog(
+            initialEmail = cloud.lastEmail,
+            working = cloud.working,
+            error = cloud.error,
+            onSubmit = { email, password, newAccount ->
+                cloud.signIn(email, password, newAccount, onSignedIn = { signingIn = false })
+            },
+            onModeChange = cloud::clearError,
+            onDismiss = { signingIn = false },
+        )
     }
 }
 

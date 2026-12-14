@@ -2,6 +2,7 @@ package com.reevan.reevzhabitz.data
 
 import androidx.room.ColumnInfo
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -14,7 +15,7 @@ import java.time.LocalDate
  * completions, so Statistics can still show it. Removing without keeping stats deletes the row
  * instead, and its completions go with it (see [Completion]).
  */
-@Entity(tableName = "habits")
+@Entity(tableName = "habits", indices = [Index(value = ["uuid"], unique = true)])
 data class Habit(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
@@ -57,4 +58,17 @@ data class Habit(
      * statistics still count its history. Habits from before v5 have none.
      */
     val categoryId: Long? = null,
+    /**
+     * Its id on every device and in the cloud (v6), for cloud sync. Habits from before v6 were
+     * given one by [MIGRATION_5_6].
+     */
+    @ColumnInfo(defaultValue = "")
+    val uuid: String = newUuid(),
+    /**
+     * How many changes to it the cloud hasn't had yet; 0 once synced. A count rather than a flag,
+     * so a change made while a sync is sending the row isn't marked synced with it. Every write
+     * from the app's screens adds one (see [HabitDao]); changes pulled from the cloud don't.
+     */
+    @ColumnInfo(defaultValue = "0")
+    val dirty: Int = 0,
 )

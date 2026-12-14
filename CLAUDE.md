@@ -27,7 +27,8 @@ conventions and is a good reference for how things are done here.
 
 - Keep the app simple and fast to use.
 - **Do not introduce a backend, authentication, cloud database, analytics, or AI** unless I
-  explicitly ask for it.
+  explicitly ask for it. The one I asked for (2026-12-14): Neon Auth + the Neon Data API for
+  cloud backup and sync, done as in Reevz Actz — see "Neon" below. Nothing else.
 - Prefer local storage and offline functionality.
 - Prefer Android/Jetpack libraries when they are appropriate.
 - Keep the architecture understandable rather than over-engineered.
@@ -68,18 +69,23 @@ Windows / PowerShell (primary shell here):
 Instrumented tests (`connectedDebugAndroidTest`) need a running emulator or device; don't assume one
 is attached. They are:
 - `HabitDatabaseTest` — DAO queries against an in-memory database.
-- `MigrationTest` — builds v1 – v4 database files (SQL copied from `1.json` – `4.json`) and
-  opens them through the app's real migrations, checking every habit, tick and setting survives,
-  Home's order stays put, every old tick stays a full one and every habit starts in no category.
-  Extend it with each new schema version.
+- `MigrationTest` — builds v1 – v5 database files (SQL copied from `1.json` – `5.json`) and
+  opens them through the app's real migrations, checking every habit, tick, category and setting
+  survives, Home's order stays put, every old tick stays a full one, every habit starts in no
+  category, and (v6) every habit and category gets its own random uuid with nothing marked
+  unsynced. Extend it with each new schema version.
+- `CloudSyncTest` — the sync engine (`sync/CloudSync`) against an in-memory database and a fake
+  cloud that follows Neon's rules (upsert, server-stamped `updated_at`, delete wins): sign-in
+  sends everything and brings the account's down, changes both ways, unticks, deletions,
+  conflicts, references to rows not pulled yet, offline, expired tokens, sign out.
 - `TimesUpActivityTest` — the "Time's up" page shown over the lock screen when a timer rings.
 - `AppFlowsTest` — end-to-end flows through the real Activity and **the real database, which it
-  wipes before every test**: Home ticking/order, minimal completion (hold → menu, dash,
+  wipes before every test** (after signing the app out of the cloud, so it never syncs): Home ticking/order, minimal completion (hold → menu, dash,
   4-a-month limit, old habits without a minimal version), categories (create / edit / delete,
   unique names, the hold-menu heading, the Category field, a category's stats), navigation, Add (validation, capitalisation,
   double tap), Remove (keep / delete stats), Edit (save, discard, double tap), Statistics (sections,
   numbers), Habit Order (move by drag and by accessibility action, save, discard), Settings
-  (theme, clear deleted stats), Timer (keypad, pause/resume, ringing, opening
+  (theme, clear deleted stats, the cloud sign-in dialog — never actually signing in), Timer (keypad, pause/resume, ringing, opening
   from its notification), and state surviving rotation. Emulator only.
 
 Add a flow test here when adding or changing a user-facing flow.
@@ -119,9 +125,10 @@ Add a flow test here when adding or changing a user-facing flow.
 - **`connectedAndroidTest` uninstalls the app when it finishes, which deletes the database.** Back
   up the phone's database first
   (`adb exec-out run-as com.reevan.reevzhabitz cat databases/reevz-habitz.db`) and restore it after.
-- **No backups, by the owner's choice.** `allowBackup="false"`, and `data_extraction_rules.xml` /
-  `backup_rules.xml` exclude every domain from cloud backup *and* device-to-device transfer, so
-  habit data never leaves the phone. Don't re-enable either without asking.
+- **No Android backups, by the owner's choice.** `allowBackup="false"`, and
+  `data_extraction_rules.xml` / `backup_rules.xml` exclude every domain from cloud backup *and*
+  device-to-device transfer. Don't re-enable either without asking. The app's own cloud copy
+  (Neon, below) is the only way habit data leaves the phone, and only once signed in.
 - **Editing a habit must never change its statistics.** Edit only rewrites name, description,
   colour and icon via `HabitDao.update` (an in-place SQL UPDATE); id, start date, creation time
   and completions stay put. Never save habits with `OnConflictStrategy.REPLACE` — SQLite does it
@@ -130,13 +137,18 @@ Add a flow test here when adding or changing a user-facing flow.
   `AppFlowsTest.editingAHabit_leavesItsStatisticsExactlyAsTheyWere`.
 - Do not delete or reset user data as part of a normal feature implementation. Treat logged habit
   history as valuable and non-recoverable.
+- **Every write a screen makes must count a change for the cloud** (`dirty = dirty + 1` in the
+  same statement), and a delete for good must leave an `erased_rows` / `erased_completions` row in
+  the same transaction — or the change never syncs. `HabitDatabaseTest`'s
+  `everyWriteFromAScreen_countsAChangeForTheCloud…` pins today's writes; add new ones to it.
+  Writes that come *from* the cloud go through `SyncDao` and don't count.
 
 ## Current project state
 
 All eight phases of `docs/PLAN.md` are done: every screen in `docs/SPEC.md` is built and on the phone. Single Gradle module `:app`, package `com.reevan.reevzhabitz`.
 Target device is a **Nothing Phone (2a) on Android 15 (API 35)**, adb serial `00050146M001006`; `minSdk 26` / `targetSdk 37`.
 
-- `data/` — Room schema v5: `habits` (soft delete via `deletedOn`; `days` = the weekdays it is
+- `data/` — Room schema v6: `habits` (soft delete via `deletedOn`; `days` = the weekdays it is
   due on, a 7-bit mask via `data/Weekdays`, Monday = 1 … Sunday = 64, default 127 = every day;
   `homePosition` = its place on Home, from Habit Order; `minimalDescription` = its minimal
   version, "" on habits from before v4; `categoryId` = its category, null for none),
@@ -146,7 +158,9 @@ Target device is a **Nothing Phone (2a) on Android 15 (API 35)**, adb serial `00
   `completions` (one row per habit per day done, cascades on hard delete; `minimal` = done only
   minimally, at most `MINIMAL_PER_MONTH` (4) per habit per calendar month, enforced in
   `CompletionDao.markMinimal`), `app_settings`
-  (theme). Dates are `LocalDate` stored as epoch days (`Converters`). DAOs hold only basic reads/writes; screen-specific queries
+  (theme); v6 adds for the cloud `uuid` (its id everywhere, unique) and `dirty` (changes not yet
+  sent) on habits and categories, `dirty` on completions, and `erased_rows` /
+  `erased_completions` (deletions and unticks waiting to go up). Dates are `LocalDate` stored as epoch days (`Converters`). DAOs hold only basic reads/writes; screen-specific queries
   are added by the phase that needs them.
 - `util/TodayClock` — the single source of "today". Ticks at local midnight; MainActivity restarts
   it on every return to the foreground. Never call `LocalDate.now()` elsewhere — read
@@ -155,7 +169,8 @@ Target device is a **Nothing Phone (2a) on Android 15 (API 35)**, adb serial `00
   as route strings). `Destination`'s companion lists must stay `by lazy` (see the comment there).
 - `ui/common/AppHeader` — `DateHeader` (Home) and `BreadcrumbHeader` (every other screen).
 - `ui/menu/MenuScreen` — the eight Menu buttons, styled as a game main menu.
-- `ui/settings/SettingsScreen` — theme picker (radio rows with a swatch per theme).
+- `ui/settings/SettingsScreen` — theme picker (radio rows with a swatch per theme), Cloud backup
+  (sign in / status / sign out, `CloudSection.kt`) and Clear deleted stats.
 - `ui/common/HabitCard` — the shared habit card (coloured edge + white icon, name in the habit
   colour, optional description, trailing slot) and `HabitCardDivider`. Every list of habits uses it.
   Its optional `onLongPress` covers the edge and text but never the trailing slot: a long press
@@ -229,6 +244,23 @@ Target device is a **Nothing Phone (2a) on Android 15 (API 35)**, adb serial `00
   tap time — ticks arrive from the database a moment later and two quick taps can land together.
 - `app_settings` is written with per-column UPDATEs (`setThemeMode`), never by
   rewriting the row, so two screens can't overwrite each other's preference.
+- `sync/` — cloud backup and sync (spec: Settings, added 2026-12-14), copied from Reevz Actz.
+  `CloudSync` (`ReevzHabitzApplication.cloud`): idle while signed out; a sync pushes the dirty
+  rows (categories, habits, ticks, then unticks and deletions) and clears each only if unchanged
+  since, then pulls each table changed since its stored cursor (the cloud's `updated_at`, with a
+  10 s overlap) and applies it through `SyncDao`'s transactions — skipping any row with unsent
+  changes here, so the last change to reach the cloud wins. **Deletions win:** habit and category
+  pushes never send `deleted`; a deletion goes up as its own PATCH. A pulled row pointing at a
+  category or habit not seen yet fetches it first (`CloudApi.find`). It runs 1.5 s after any
+  change (it watches `SyncDao.observeUnsynced`, so screens don't call it), on coming on screen and
+  every minute while on screen (MainActivity). `CloudTables` = the three tables' columns and JSON;
+  `NeonCloud` = HTTP to Neon Auth and the Data API (`HttpURLConnection` + `org.json`, no library);
+  `CloudStore` = the session cookie and cursors in private prefs (never the password or JWT);
+  `CloudFormat` = the pure parsing, pinned by `CloudFormatTest`. Settings' "Cloud backup"
+  section is `ui/settings/CloudSection.kt` + `CloudViewModel`.
+- **Edit Habit and Edit Category write only their own fields** (`HabitDao.updateDetails`,
+  `CategoryDao.updateDetails`), never the whole row, so a change pulled from another device while
+  an editor is open isn't overwritten. Whole-row writes (`HabitDao.updateRow`) are for tests.
 - Every Add Habit field is required (name, description, minimal version, colour, icon) except
   Category; nothing is preselected. Edit requires the minimal version too, so an old habit's first edit asks for one.
   Start From defaults to tomorrow.
@@ -336,7 +368,9 @@ on is a version bump plus a migration (`@AutoMigration` where additive). Never e
 v2 (`habits.days`) and v3 (`habits.homePosition`; `SeedHomePositions` numbers habits in the
 order Home showed) went onto the phone on 2026-11-10, v4 (`habits.minimalDescription`,
 `completions.minimal`) on 2026-12-07, and v5 (`categories`, `habits.categoryId`) on 2026-12-12;
-all are frozen the same way.
+all are frozen the same way. v6 (cloud: `uuid`, `dirty`, `erased_*`; the hand-written
+`MIGRATION_5_6`, additive — no table is rebuilt) went onto the phone on 2026-12-14 (every
+habit, tick, category and setting checked identical afterwards) and is frozen too.
 Before any `connectedAndroidTest` on the phone, back up its database (see Data guidelines) — the
 test run uninstalls the app and deletes it. Run instrumented tests on the emulator only: **when
 the phone is plugged in, set `ANDROID_SERIAL=emulator-5554` first**, or Gradle runs them on every
@@ -353,6 +387,46 @@ phone is not connected. Start it with
 its System UI may show a "not responding" dialog on first boot. To try the lock screen, `adb shell
 locksettings set-pin 1234` — and `locksettings clear --old 1234` after: the device tests all fail
 ("No compose hierarchies found") while its lock screen is showing.
+
+## Neon (cloud backup and sync — built 2026-12-14)
+
+- **The same Neon project as Reevz Actz** (owner's choice; one account for both apps):
+  `silent-queen-33954804` ("reevz-neon-project"), org `org-proud-grass-03287472`, branch
+  `production`, database `neondb`. Linked with `neon link` (Neon CLI); the link is in `.neon`
+  (git-ignored). Reevz Termz's `termz_*` tables live there too.
+- `neon.ts` declares `auth: true, dataApi: true`, as Actz's; `package.json` (`@neon/config`,
+  `@neon/env`) is for the CLI only, not the Android build. `node_modules/` is git-ignored.
+- **Credentials are in `.env.local`** (`DATABASE_URL`, `DATABASE_URL_UNPOOLED`, …, from
+  `neon env pull`), git-ignored. Never print, paste or commit them, and never build them into the
+  APK. The app holds only the public endpoints (`NEON_AUTH_URL`, `NEON_DATA_API_URL` in
+  `sync/NeonCloud.kt`), the same as Actz's: the Data API answers only a signed-in user's JWT,
+  and RLS limits it to that user's rows.
+- The cloud tables are `public.habits`, `public.habit_completions` and `public.habit_categories`
+  — **`cloud/schema.sql` is their source of truth** (re-runnable): uuid ids (a tick's key is
+  habit + day), `user_id` default `auth.user_id()`, `updated_at` set by a trigger
+  (`private.habitz_touch`, the server's clock), RLS `<table>_own`, `authenticated` may
+  SELECT/INSERT/UPDATE (no DELETE — removals are `deleted = true`), nothing for `anonymous`.
+  `habits.category_id` has no foreign key, as on the phone. Change the schema here and in
+  `sync/CloudTables.kt` together, then `neon data-api refresh-schema`. Run SQL without printing
+  credentials: read `DATABASE_URL_UNPOOLED` from `.env.local` inside a script (e.g. Node with
+  `pg`); `psql` isn't installed.
+- Neon Auth is shared with Actz: email + password, verification off, sign-up sends
+  `Origin: http://localhost` (works because `neon neon-auth domain allow-localhost` is on — don't
+  turn it off; both apps need it).
+- Checked live on 2026-12-14 on the emulator with a throwaway account (then deleted with
+  `neon neon-auth user delete <id>` and its rows): sign-up, everything on the phone → cloud,
+  tick / untick / remove for good / delete a category → cloud (PATCH works on Android's
+  `HttpURLConnection`), another device's rename / new habit in a new category / minimal tick /
+  deletion → Home within seconds of coming on screen, a fresh install signing in (wrong password
+  first) getting everything and nothing deleted, offline and back, sign out keeping the habits.
+  Check the same way after changing sync, and clean up test accounts.
+- **The desktop app** (`C:\Users\reeva\OneDrive\Desktop\reevz_habitz_desktop`, its own
+  CLAUDE.md; spec: SPEC.md → Desktop app) syncs with this one through the same tables, with ports
+  of `sync/` and of the pure rules (statistics, ordering, minimal completion, drafts). **A change
+  to sync, the cloud tables or a shared rule must be made in both apps.** Its live tests
+  (`npm run test:live`) and `node test/live/emulator.e2e.js` (this app on the emulator and the
+  desktop's page, syncing both ways, then the two databases compared row by row) check them
+  together.
 
 ## Toolchain notes (non-obvious — read before touching Gradle)
 

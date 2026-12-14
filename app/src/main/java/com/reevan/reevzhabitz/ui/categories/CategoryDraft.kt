@@ -39,7 +39,8 @@ data class CategoryDraft(
      */
     fun changes(original: Category, originalHabits: Set<Long>): Boolean =
         colorKey == null || iconKey == null ||
-            toCategory(original.id) != original || habitIds != originalHabits
+            original.copy(name = storedName, colorKey = colorKey, iconKey = iconKey) != original ||
+            habitIds != originalHabits
 
     companion object {
         fun from(category: Category, habitIds: Set<Long>) = CategoryDraft(

@@ -11,6 +11,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -24,6 +25,7 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.assertCountEquals
@@ -110,6 +112,8 @@ class AppFlowsTest {
     @get:Rule(order = 0)
     val emptyDatabase = object : ExternalResource() {
         override fun before() {
+            // Signed out: these flows must never reach the cloud (nor pull from it).
+            (context as ReevzHabitzApplication).cloud.signOut()
             db.clearAllTables()
             timer.reset()
             timer.saved.value.forEach(timer::delete)
@@ -1683,5 +1687,33 @@ class AppFlowsTest {
         waitForText("No deleted habits have stats kept.")
         assertNull(runBlocking { db.habitDao().getById(purge) })
         assertTrue(runBlocking { db.habitDao().getById(keep) } != null)
+    }
+
+    @Test
+    fun settings_cloudBackup_signInDialog_needsBoth_andCanCreateAnAccount_orCancel() {
+        openFromMenu("SETTINGS")
+        rule.onNodeWithText("Back up and sync").performScrollTo().performClick()
+        val inDialog = hasAnyAncestor(isDialog())
+        val fields = rule.onAllNodes(hasSetTextAction() and inDialog)
+        val signIn = rule.onNode(hasText("Sign in") and hasClickAction() and inDialog)
+        waitFor { fields.fetchSemanticsNodes().size == 2 }
+        signIn.assertIsNotEnabled()
+
+        fields[0].performTextInput("me@example.com")
+        signIn.assertIsNotEnabled()
+        fields[1].performTextInput("secret")
+        signIn.assertIsEnabled()
+
+        rule.onNodeWithText("New here? Create an account").performClick()
+        waitForText("At least 8 characters")
+        rule.onNode(hasText("Create account") and hasClickAction() and inDialog).assertIsEnabled()
+        rule.onNodeWithText("I already have an account").performClick()
+        signIn.assertIsDisplayed()
+
+        // Cancel: nothing was sent, and the app stays signed out.
+        rule.onNode(hasText("Cancel") and inDialog).performClick()
+        waitFor { rule.onAllNodes(inDialog).fetchSemanticsNodes().isEmpty() }
+        rule.onNodeWithText("Back up and sync").assertIsDisplayed()
+        assertFalse((context as ReevzHabitzApplication).cloud.signedIn)
     }
 }

@@ -35,4 +35,7 @@ data class Completion(
     val date: LocalDate,
     @ColumnInfo(defaultValue = "0")
     val minimal: Boolean = false,
+    /** Changes the cloud hasn't had yet; see [Habit.dirty]. In the cloud it is keyed by its habit's uuid and date. */
+    @ColumnInfo(defaultValue = "0")
+    val dirty: Int = 0,
 )

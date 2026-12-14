@@ -22,12 +22,14 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.util.UUID
 
 /**
  * Upgrades old databases — v1, on the phone from 2026-10-03, v2 and v3, from 2026-11-10, v4, from
- * 2026-12-07 — to the current schema through the app's real migrations, and checks no habit, tick
- * or setting is lost on the way, that Home keeps showing habits in the same order, that every old
- * tick stays a full one, and that every habit starts in no category.
+ * 2026-12-07, v5, from 2026-12-12 — to the current schema through the app's real migrations, and
+ * checks no habit, tick, category or setting is lost on the way, that Home keeps showing habits in
+ * the same order, that every old tick stays a full one, that every habit starts in no category,
+ * and that every habit and category gets a sync id of its own, with nothing yet waiting to go up.
  *
  * The old tables are built from the SQL in `app/schemas/.../<n>.json`, copied here: old versions
  * are frozen, so it never changes. Room checks the upgraded schema against the current one when it
@@ -73,7 +75,9 @@ class MigrationTest {
             }
 
     private fun <T> open(check: suspend (HabitDatabase) -> T): T {
-        val db = Room.databaseBuilder(context, HabitDatabase::class.java, NAME).build()
+        val db = Room.databaseBuilder(context, HabitDatabase::class.java, NAME)
+            .addMigrations(*HabitDatabase.MIGRATIONS)
+            .build()
         try {
             return runBlocking { check(db) }
         } finally {
@@ -293,9 +297,67 @@ class MigrationTest {
         }
     }
 
+    @Test
+    fun v5ToCurrent_keepsEverything_andGivesEachHabitAndCategoryASyncIdOfItsOwn() {
+        create(5, V5_SCHEMA) {
+            execSQL(
+                "INSERT INTO categories (id, name, colorKey, iconKey) VALUES " +
+                    "(1, 'Cardio', 'coral', 'run'), (2, 'General Knowledge', 'sky', 'book')",
+            )
+            execSQL(
+                "INSERT INTO habits (id, name, description, colorKey, iconKey, startDate, " +
+                    "createdAt, deletedOn, days, homePosition, minimalDescription, categoryId) VALUES " +
+                    "(1, 'Read', 'Ten pages.', 'teal', 'book', $start, 1000, NULL, 127, 1, 'Two pages.', 2), " +
+                    "(2, 'Walk', 'Twelve minutes.', 'sky', 'walk', $start, 2000, NULL, 127, 0, 'Five.', 1), " +
+                    "(3, 'Old', 'Gone.', 'coral', 'run', $start, 3000, ${start + 3}, 127, 2, 'A bit.', NULL)",
+            )
+            execSQL(
+                "INSERT INTO completions (habitId, date, minimal) VALUES " +
+                    "(1, $start, 0), (1, ${start + 1}, 1), (2, $start, 0), (3, $start, 1)",
+            )
+            execSQL(
+                "INSERT INTO app_settings (id, themeMode, homeSort) " +
+                    "VALUES (1, 'TOKYO_NIGHT', 'OLDEST_FIRST')",
+            )
+        }
+
+        open { db ->
+            assertEquals(listOf("Walk", "Read"), homeOrder(db))
+            val habits = listOf(1L, 2L, 3L).map { db.habitDao().getById(it)!! }
+            assertEquals(listOf(2L, 1L, null), habits.map { it.categoryId })
+            assertEquals(day.plusDays(3), habits[2].deletedOn)
+            assertEquals(listOf("Two pages.", "Five.", "A bit."), habits.map { it.minimalDescription })
+            val categories = db.categoryDao().observeAll().first()
+            assertEquals(listOf("Cardio", "General Knowledge"), categories.map { it.name })
+
+            // A real, random (version 4) uuid each, none the same; nothing waiting to go up yet —
+            // signing in sends everything.
+            val ids = habits.map { it.uuid } + categories.map { it.uuid }
+            ids.forEach { assertEquals(4, UUID.fromString(it).version()) }
+            assertEquals(ids.size, ids.toSet().size)
+            assertEquals(0, db.syncDao().observeUnsynced().first())
+            db.syncDao().markAllUnsynced()
+            assertEquals(3 + 2 + 4, db.syncDao().observeUnsynced().first())
+
+            assertEquals(
+                listOf(day, day.plusDays(1)),
+                db.completionDao().observeDatesFor(1).first().sorted(),
+            )
+            assertEquals(2, minimalTicks(db))
+            val settings = db.appSettingsDao().get()!!
+            assertEquals(ThemeMode.TOKYO_NIGHT, settings.themeMode)
+            assertEquals(HomeSort.OLDEST_FIRST, settings.homeSort)
+            assertEquals(CURRENT_VERSION, db.openHelper.readableDatabase.version)
+
+            // Deleting still works, and is remembered for the cloud.
+            db.habitDao().remove(listOf(3L), keepStats = false, today = day.plusDays(5))
+            assertEquals(listOf(habits[2].uuid), db.syncDao().erased("habit"))
+        }
+    }
+
     private companion object {
         const val NAME = "migration-test.db"
-        const val CURRENT_VERSION = 5
+        const val CURRENT_VERSION = 6
 
         val ROOM_MASTER = "CREATE TABLE IF NOT EXISTS room_master_table " +
             "(id INTEGER PRIMARY KEY,identity_hash TEXT)"
@@ -362,6 +424,24 @@ class MigrationTest {
             ROOM_MASTER,
             "INSERT OR REPLACE INTO room_master_table (id,identity_hash) " +
                 "VALUES(42, '31b8e1ce3ac381f8dcc441244a29c2d3')",
+        )
+
+        /** v5 exactly as `app/schemas/com.reevan.reevzhabitz.data.HabitDatabase/5.json` has it. */
+        val V5_SCHEMA = listOf(
+            "CREATE TABLE IF NOT EXISTS `habits` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`name` TEXT NOT NULL, `description` TEXT NOT NULL, `colorKey` TEXT NOT NULL, `iconKey` " +
+                "TEXT NOT NULL, `startDate` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `deletedOn` " +
+                "INTEGER, `days` INTEGER NOT NULL DEFAULT 127, `homePosition` INTEGER NOT NULL DEFAULT 0, " +
+                "`minimalDescription` TEXT NOT NULL DEFAULT '', `categoryId` INTEGER)",
+            "CREATE TABLE IF NOT EXISTS `completions` (`habitId` INTEGER NOT NULL, `date` INTEGER NOT " +
+                "NULL, `minimal` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`habitId`, `date`), FOREIGN " +
+                "KEY(`habitId`) REFERENCES `habits`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+            APP_SETTINGS,
+            "CREATE TABLE IF NOT EXISTS `categories` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT " +
+                "NULL, `name` TEXT NOT NULL, `colorKey` TEXT NOT NULL, `iconKey` TEXT NOT NULL)",
+            ROOM_MASTER,
+            "INSERT OR REPLACE INTO room_master_table (id,identity_hash) " +
+                "VALUES(42, '3a9af2fc4f684c5ecfd749b197de0524')",
         )
     }
 }
