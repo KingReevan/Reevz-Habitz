@@ -61,3 +61,22 @@ fun formatWeekdays(
         .filter { it in days }
         .joinToString(", ") { it.getDisplayName(TextStyle.SHORT, locale) }
 }
+
+/**
+ * A habit's days of the month in words, in order: "Every day", "No days", or the days as
+ * ordinals, e.g. "1st, 15th". English, like the rest of the app's text.
+ */
+fun formatMonthDays(days: Set<Int>): String = when (days.size) {
+    31 -> "Every day"
+    0 -> "No days"
+    else -> days.sorted().joinToString(", ", transform = ::ordinal)
+}
+
+/** [day] as an English ordinal: 1st, 2nd, 3rd, 4th … 11th, 12th, 13th … 21st … 31st. */
+fun ordinal(day: Int): String = day.toString() + when {
+    day % 100 in 11..13 -> "th"
+    day % 10 == 1 -> "st"
+    day % 10 == 2 -> "nd"
+    day % 10 == 3 -> "rd"
+    else -> "th"
+}

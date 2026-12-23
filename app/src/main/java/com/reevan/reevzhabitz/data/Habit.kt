@@ -8,8 +8,10 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 
 /**
- * A habit. It is due from [startDate] on, on each of its [days] — every day unless chosen
- * otherwise under Add Habit's Advanced options.
+ * A habit. It is due from [startDate] on, by its [schedule]: each of its [days] of the week —
+ * every day unless chosen otherwise under Advanced options — or, if it has [monthDays], those
+ * days of the month instead. The schedule can change in Edit Habit; the days before a change keep
+ * the schedule they had ([pastSchedules]), so its statistics never shift.
  *
  * [deletedOn] is the soft-delete marker: a habit removed with "keep stats" stays here, with its
  * completions, so Statistics can still show it. Removing without keeping stats deletes the row
@@ -31,9 +33,9 @@ data class Habit(
     /** Day the habit was removed with its stats kept; null while the habit is active. */
     val deletedOn: LocalDate? = null,
     /**
-     * The days of the week it is due on; never empty. Set once, when the habit is created: Edit
-     * can't change it, so a habit's statistics never shift under it. Stored as a mask (see
-     * [Weekdays]); the default "127" is every day, which v1 habits got when the column was added.
+     * The days of the week it is due on now; never empty. Ignored while it has [monthDays]
+     * (every day, then). Stored as a mask (see [Weekdays]); the default "127" is every day, which
+     * v1 habits got when the column was added.
      */
     @ColumnInfo(defaultValue = "127")
     val days: Set<DayOfWeek> = Weekdays.EveryDay,
@@ -71,4 +73,17 @@ data class Habit(
      */
     @ColumnInfo(defaultValue = "0")
     val dirty: Int = 0,
+    /**
+     * The days of the month it is due on now, 1 to 31 (v7); empty — every habit from before v7 —
+     * means it goes by its weekdays, [days]. Stored as a mask (see [MonthDays]).
+     */
+    @ColumnInfo(defaultValue = "0")
+    val monthDays: Set<Int> = emptySet(),
+    /**
+     * The schedules it had before its current one, oldest first, each with the last day it was in
+     * force (v7): Statistics shows every day by the schedule it had then. Empty while its
+     * schedule has never changed. Stored as text (see [PastSchedule.encode]).
+     */
+    @ColumnInfo(defaultValue = "")
+    val pastSchedules: List<PastSchedule> = emptyList(),
 )

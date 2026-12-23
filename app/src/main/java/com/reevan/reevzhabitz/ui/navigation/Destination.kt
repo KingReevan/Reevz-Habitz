@@ -14,7 +14,7 @@ sealed class Destination(val label: String, val route: String) {
     data object Menu : Destination("Menu", "menu")
     data object AddHabit : Destination("Add Habit", "add")
 
-    // Add Habit's Advanced options page (the weekdays a habit is due on).
+    // Add Habit's Advanced options page (the days a habit is due on).
     data object AddHabitOptions : Destination("Advanced", "add/advanced")
     data object RemoveHabit : Destination("Remove Habit", "remove")
     data object EditHabitList : Destination("Edit Habit", "edit")
@@ -38,6 +38,10 @@ sealed class Destination(val label: String, val route: String) {
     // The per-habit screens have short generic crumbs, by the owner's choice; the screens
     // themselves show which habit they are about.
     data class EditHabit(val habitId: Long) : Destination("Edit", "edit/$habitId")
+
+    // The editor's Advanced options page (the days it is due on): the same editor, so its unsaved
+    // edits live on while this shows (see ReevzHabitzApp).
+    data class EditHabitOptions(val habitId: Long) : Destination("Advanced", "edit/$habitId/advanced")
     data class HabitStatistics(val habitId: Long) : Destination("Stats", "stats/$habitId")
     data class EditCategory(val categoryId: Long) : Destination("Edit", "categories/$categoryId")
     data class CategoryStatistics(val categoryId: Long) :
@@ -46,6 +50,8 @@ sealed class Destination(val label: String, val route: String) {
     // Both lists are lazy on purpose. The companion is initialised as part of Destination itself,
     // before its nested objects exist, so an eager listOf(Home, ...) here captures nulls.
     companion object {
+        private val EDIT_OPTIONS = Regex("edit/(\\d+)/advanced")
+
         /** The Menu screen's buttons, top to bottom. */
         val menuEntries: List<Destination> by lazy {
             listOf(
@@ -64,6 +70,7 @@ sealed class Destination(val label: String, val route: String) {
 
         fun fromRoute(route: String): Destination {
             fixed.firstOrNull { it.route == route }?.let { return it }
+            EDIT_OPTIONS.matchEntire(route)?.let { return EditHabitOptions(it.groupValues[1].toLong()) }
             val (prefix, arg) = route.split('/', limit = 2).let { it[0] to it.getOrNull(1) }
             val number = requireNotNull(arg?.toLongOrNull()) { "Unknown route: $route" }
             return when (prefix) {

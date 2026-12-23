@@ -21,7 +21,8 @@ change → build/test → report). At the end of every phase, update "Current pr
 | + | Minimal completion (added 2026-12-07) | Hold a habit on Home > "Minimal completion": done minimally, 4 per habit per month; minimal version set in Add / Edit; green ring in Statistics, in the streak but not in Days done (schema v4) | ✅ |
 | + | Categories (added 2026-12-12) | Menu > Categories: create / edit / delete categories (name, colour, icon) and tick their habits; optional Category field in Add / Edit; category heading in Home's hold menu; a stats page per category, behind a Habits / Categories toggle in Statistics (schema v5) | ✅ |
 | + | Cloud sync (added 2026-12-14) | Settings > Cloud backup: sign in (Neon Auth, the Reevz Actz project) to back up and sync habits, ticks and categories through the Neon Data API, as Reevz Actz does (schema v6) | ✅ |
-| + | Desktop app (added 2026-12-14) | `OneDrive\Desktop\reevz_habitz_desktop`, like Reevz Actz's desktop app: every syncing screen (no Timer), synced with the phone through the same Neon account; "Reevz Habitz" shortcut on the desktop | ✅ built; the emulator↔desktop end-to-end check still to run |
+| + | Desktop app (added 2026-12-14) | `OneDrive\Desktop\reevz_habitz_desktop`, like Reevz Actz's desktop app: every syncing screen (no Timer), synced with the phone through the same Neon account; "Reevz Habitz" shortcut on the desktop | ✅ (emulator↔desktop end-to-end check passed 2026-12-24) |
+| + | Changing days (added 2026-12-23) | Edit Habit > Advanced options: change a habit's days from today on (the days before keep theirs); Repeat on by days of the week **or** days of the month, in Add and Edit; in both apps and the cloud (schema v7) | ✅ built, tested on the emulator and with the desktop through the cloud (2026-12-24); not on the phone yet |
 
 ---
 
@@ -39,7 +40,11 @@ Each is tagged with the phase that needs the answer; it doesn't block earlier ph
 | Q4 | Newest/Oldest sort: by creation time or Start From? Is the sort choice remembered? | 4 | **Creation time; remembered across restarts.** Only the checkbox ticks a habit (not the whole card). **Changed 2026-11-10:** Home's sort button is gone; Home follows Menu > Habit Order (new habits on top, done ones still sink). Edit, Remove and Statistics keep the sort last picked. |
 | Q5 | Do not-yet-started habits appear in Remove / Edit / Statistics? | 5 | **Remove: yes.** The list follows Home's sort; removing returns to the Menu. **Edit: yes**, also in Home's sort; the editor's breadcrumb reads "Edit". **Statistics: no** — hidden until started (and deleted habits that never started are hidden); its breadcrumb reads "Stats". |
 | Q6 | The spec lists 4 themes. Drop the "follow system" option? | 2 | **Yes** — only Light, Dark, VS Code Dark, Tokyo Night. |
-| Q7 | "Every single day" = no weekday-only schedules? | 1 | **Yes** — every habit is due every day once started. **Changed 2026-11-10:** a habit can be limited to chosen weekdays under Add Habit's Advanced options (every day by default; set at creation only, not editable). Off days are grey in Statistics and count for nothing. |
+| Q7 | "Every single day" = no weekday-only schedules? | 1 | **Yes** — every habit is due every day once started. **Changed 2026-11-10:** a habit can be limited to chosen weekdays under Add Habit's Advanced options (every day by default; set at creation only, not editable). Off days are grey in Statistics and count for nothing. **Changed 2026-12-23:** the days can be changed in Edit Habit's Advanced options too, and can be days of the month instead (see Q11–Q14). |
+| Q11 | Changing a habit's days: do the days before keep the old ones in its statistics? | + | **Yes, the past keeps its days.** The app remembers each earlier schedule and up to which day it was in force (`habits.pastSchedules`). |
+| Q12 | From when does a change of days count? | + | **From today on** — or from tomorrow if the habit is already ticked today, so that tick still counts. |
+| Q13 | Days of the month: instead of weekdays, or as well? | + | **One or the other.** A toggle on the Advanced page picks which. |
+| Q14 | A day of the month that a month doesn't have (the 31st in April)? | + | **Skip that month**: it isn't due, and no other day is due instead. |
 | Q8 | Current streak while today is still unticked: show yesterday's streak until the day ends (Duolingo-style), or 0? | 7 | **Keep yesterday's** until today ends. Likewise an unticked today doesn't count in X/Y yet (it is still red in the calendar). |
 | Q9 | Add Habit: which fields are required? | 3 | **Every field is required, nothing preselected** (Start From still defaults to tomorrow). |
 | Q10 | Headers on Add/Remove/Edit/Statistics/Settings: back arrow + breadcrumb like Menu (e.g. `Home > Menu > Add Habit`)? | 1 | **Yes** — every screen after Menu. |
@@ -81,6 +86,9 @@ habits
   categoryId   INTEGER?  -- v5: → categories.id (no FK, so habits is never rebuilt); null = none
   uuid         TEXT      -- v6: its id in the cloud (unique; random for older habits)
   dirty        INTEGER   -- v6: changes not yet sent to the cloud; 0 = in sync
+  monthDays    INTEGER   -- v7: days of the month due, mask the 1st = 1 … the 31st = 2^30; 0 = by `days`
+  pastSchedules TEXT     -- v7: earlier schedules, oldest first: `until:w<ISO weekdays>` or
+                         --     `until:m<days>`, `;`-separated, e.g. 2026-12-22:w1234567; "" = never changed
 
 completions                -- one row = "habit done on that day"
   habitId      INTEGER FK → habits.id ON DELETE CASCADE
@@ -117,6 +125,10 @@ app_settings               -- single row
 - **Clear deleted stats** → delete every habit with `deletedOn` set; completions cascade.
 - **Delete a category** → set its habits' `categoryId` to null, then delete the row; no habit or
   completion is touched.
+- **Changing days (v7)** → the new schedule goes in `days` / `monthDays` and counts from today
+  (tomorrow if ticked today); the one it replaces is added to `pastSchedules`, up to the day
+  before. Home and Statistics ask each day which schedule was in force then. One UPDATE, so
+  nothing else on the row (and no completion) is touched.
 - **Cloud (v6)** → every write a screen makes adds one to the row's `dirty`; a sync sends the dirty
   rows and clears `dirty` only if it hasn't changed meanwhile. Deleting for good, or unticking,
   also writes an `erased_*` row, removed once the cloud has it. Nothing here is used while signed

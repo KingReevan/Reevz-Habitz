@@ -15,6 +15,7 @@ import com.reevan.reevzhabitz.data.Habit
 import com.reevan.reevzhabitz.data.HabitDao
 import com.reevan.reevzhabitz.data.HabitDatabase
 import com.reevan.reevzhabitz.data.HomeSort
+import com.reevan.reevzhabitz.data.habitSchedule
 import com.reevan.reevzhabitz.ui.common.sortedFor
 import com.reevan.reevzhabitz.util.TodayClock
 import kotlinx.coroutines.flow.Flow
@@ -66,7 +67,7 @@ private fun historyOf(habit: Habit, ticks: List<Completion>, today: LocalDate): 
         deletedOn = habit.deletedOn,
         doneDays = fullTicks.map { it.date },
         today = today,
-        days = habit.days,
+        schedule = habit.habitSchedule,
         minimalDays = minimalTicks.map { it.date },
     )
 }

@@ -150,6 +150,7 @@ class BackStackTest {
             Destination.HabitOrder,
             Destination.SavedTimer(25 * 60_000),
             Destination.EditHabit(42),
+            Destination.EditHabitOptions(42),
             Destination.HabitStatistics(7),
             Destination.Categories,
             Destination.NewCategory,
@@ -165,7 +166,8 @@ class BackStackTest {
     fun fromRoute_rejectsGarbage() {
         listOf(
             "", "nope", "edit/", "edit/abc", "stats/1/2", "home/3", "timer/0", "timer/abc",
-            "categories/", "categories/old", "category-stats/x",
+            "categories/", "categories/old", "category-stats/x", "edit/abc/advanced", "edit/1/other",
+            "edit/1/advanced/2",
         )
             .forEach { route ->
                 assertThrows(IllegalArgumentException::class.java) { Destination.fromRoute(route) }

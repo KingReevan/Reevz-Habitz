@@ -66,7 +66,9 @@ data class CloudCategory(
 
 /**
  * A habit in the cloud; [id] is its uuid, [categoryId] its category's (or null), [days] its
- * weekdays as the app's mask, [deletedOn] the day it was removed with its stats kept.
+ * weekdays and [monthDays] its days of the month as the app's masks (see Weekdays, MonthDays),
+ * [pastSchedules] its earlier schedules as the app writes them (PastSchedule.encode), [deletedOn]
+ * the day it was removed with its stats kept.
  */
 data class CloudHabit(
     val id: String,
@@ -82,6 +84,8 @@ data class CloudHabit(
     val homePosition: Int,
     val categoryId: String?,
     override val deleted: Boolean = false,
+    val monthDays: Int = 0,
+    val pastSchedules: String = "",
 ) : CloudRow
 
 /** A habit (by uuid) ticked on a [day]; [deleted] = unticked. */

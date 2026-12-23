@@ -159,14 +159,29 @@ fun ReevzHabitzApp(openTimerRequests: Int = 0) {
                 Destination.EditHabitList -> EditHabitListScreen(
                     onOpen = { navigate(Destination.EditHabit(it)) },
                 )
-                // Keyed by habit, so one habit's unsaved edits can never carry into another's.
-                is Destination.EditHabit -> key(current.habitId) {
-                    EditHabitScreen(
-                        habitId = current.habitId,
-                        leaveGuard = leaveGuard,
-                        onLeave = commitLeave,
-                        onDone = finish(current),
-                    )
+                // Keyed by habit, so one habit's unsaved edits can never carry into another's. One
+                // call for the editor and its Advanced options page, as for Add Habit, so the
+                // edits stay alive while that page is open.
+                is Destination.EditHabit, is Destination.EditHabitOptions -> {
+                    val habitId = when (current) {
+                        is Destination.EditHabitOptions -> current.habitId
+                        else -> (current as Destination.EditHabit).habitId
+                    }
+                    key(habitId) {
+                        EditHabitScreen(
+                            habitId = habitId,
+                            today = today,
+                            showingOptions = current is Destination.EditHabitOptions,
+                            onOpenOptions = { navigate(Destination.EditHabitOptions(habitId)) },
+                            leaveGuard = leaveGuard,
+                            onLeave = commitLeave,
+                            onDone = {
+                                backStack = backStack
+                                    .popIfCurrent(Destination.EditHabitOptions(habitId))
+                                    .popIfCurrent(Destination.EditHabit(habitId))
+                            },
+                        )
+                    }
                 }
                 // One call for both sides of its Habits / Categories toggle, which swaps one for
                 // the other on top of the stack rather than adding a step for Back.

@@ -39,6 +39,12 @@ CREATE TABLE IF NOT EXISTS public.habits (
   deleted_on          date,
   -- The weekdays it is due on, a mask: Monday = 1, Tuesday = 2, … Sunday = 64; 127 = every day.
   days                integer     NOT NULL DEFAULT 127,
+  -- The days of the month it is due on instead, a mask: the 1st = 1, the 2nd = 2, … the 31st =
+  -- 2^30; 0 = it goes by its weekdays (every habit from before 2026-12-23).
+  month_days          integer     NOT NULL DEFAULT 0,
+  -- Its earlier schedules, as the apps write them: 'until:w<ISO weekdays>' or 'until:m<days>',
+  -- joined by ';' (e.g. '2026-12-22:w1234567'); '' if its days never changed.
+  past_schedules      text        NOT NULL DEFAULT '',
   -- Its place on Home (Habit Order): lower comes first.
   home_position       integer     NOT NULL DEFAULT 0,
   -- A habit_categories id, or null for none. Not a foreign key: the category may be deleted.
@@ -57,6 +63,10 @@ CREATE TABLE IF NOT EXISTS public.habit_completions (
   updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   PRIMARY KEY (habit_id, day)
 );
+
+-- Added 2026-12-23 (a habit's days can change, or be days of the month): for a table made before.
+ALTER TABLE public.habits ADD COLUMN IF NOT EXISTS month_days integer NOT NULL DEFAULT 0;
+ALTER TABLE public.habits ADD COLUMN IF NOT EXISTS past_schedules text NOT NULL DEFAULT '';
 
 -- A device asks for "this account's rows changed since <updated_at>", table by table.
 CREATE INDEX IF NOT EXISTS habit_categories_user_updated ON public.habit_categories (user_id, updated_at);

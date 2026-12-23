@@ -6,7 +6,9 @@ import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import java.time.LocalDate
+import java.time.DayOfWeek
 import java.time.YearMonth
 
 /**
@@ -83,6 +85,45 @@ interface HabitDao {
     )
 
     /**
+     * Edit Habit's Save when the days it is due on changed too: [update], then [changeSchedule],
+     * in one transaction.
+     */
+    @Transaction
+    suspend fun updateWithSchedule(habit: Habit, schedule: Schedule, today: LocalDate) {
+        update(habit)
+        changeSchedule(habit.id, schedule, today)
+    }
+
+    /**
+     * Changes the days habit [id] is due on to [schedule], from [today] — or from tomorrow if it
+     * is already ticked today, so that tick still counts. Every day before keeps the schedule it
+     * had ([HabitSchedule.changedTo]), so its past statistics stay exactly as they were. Nothing
+     * happens if [schedule] is what it has now.
+     */
+    @Transaction
+    suspend fun changeSchedule(id: Long, schedule: Schedule, today: LocalDate) {
+        val habit = getById(id) ?: return
+        if (habit.schedule == schedule) return
+        val from = HabitSchedule.changeStarts(today, tickedToday = isDoneOn(id, today))
+        val changed = habit.withSchedule(habit.habitSchedule.changedTo(schedule, from, habit.startDate))
+        setSchedule(id, changed.days, changed.monthDays, changed.pastSchedules)
+    }
+
+    @Query("SELECT EXISTS (SELECT 1 FROM completions WHERE habitId = :id AND date = :date)")
+    suspend fun isDoneOn(id: Long, date: LocalDate): Boolean
+
+    @Query(
+        "UPDATE habits SET days = :days, monthDays = :monthDays, pastSchedules = :pastSchedules, " +
+            "dirty = dirty + 1 WHERE id = :id",
+    )
+    suspend fun setSchedule(
+        id: Long,
+        days: Set<DayOfWeek>,
+        monthDays: Set<Int>,
+        pastSchedules: List<PastSchedule>,
+    )
+
+    /**
      * Rewrites the whole row in place, exactly as given (`dirty` included). For tests and the
      * cloud sync's own writes; a screen's edit is [update]. Never REPLACE (see [update]).
      */
@@ -93,24 +134,24 @@ interface HabitDao {
     suspend fun getById(id: Long): Habit?
 
     /**
-     * Home's list: every active habit that has started by [date] and is due on its weekday, each
-     * with whether it was done that day (and whether minimally), and how many minimal completions
-     * it has had in [date]'s month. Room re-emits whenever `habits` or `completions` changes, so
-     * ticking updates Home at once.
+     * Home's list: every active habit that has started by [date] and is due that day by the
+     * schedule it has then ([isDueOn]: its weekdays or days of the month, or an earlier schedule
+     * still in force that day), each with whether it was done that day (and whether minimally),
+     * and how many minimal completions it has had in [date]'s month. Room re-emits whenever
+     * `habits` or `completions` changes, so ticking updates Home at once.
      */
     fun observeDueOn(date: LocalDate): Flow<List<HabitOnDay>> {
         val month = YearMonth.from(date)
-        return observeDueOn(
+        return observeStartedOn(
             date = date,
-            weekdayBit = Weekdays.bit(date.dayOfWeek),
             monthStart = month.atDay(1),
             monthEnd = month.atEndOfMonth(),
-        )
+        ).map { habits -> habits.filter { it.habit.isDueOn(date) } }
     }
 
     /**
-     * [observeDueOn] with [date]'s weekday as its bit in `habits.days` (see [Weekdays]), and its
-     * month as [monthStart]..[monthEnd].
+     * [observeDueOn] before the schedule is applied: every active habit started by [date], with
+     * its month as [monthStart]..[monthEnd].
      */
     @Query(
         """
@@ -130,12 +171,11 @@ interface HabitDao {
                     AND completions.date BETWEEN :monthStart AND :monthEnd
             ) AS minimalUsed
         FROM habits
-        WHERE deletedOn IS NULL AND startDate <= :date AND (days & :weekdayBit) != 0
+        WHERE deletedOn IS NULL AND startDate <= :date
         """,
     )
-    fun observeDueOn(
+    fun observeStartedOn(
         date: LocalDate,
-        weekdayBit: Int,
         monthStart: LocalDate,
         monthEnd: LocalDate,
     ): Flow<List<HabitOnDay>>

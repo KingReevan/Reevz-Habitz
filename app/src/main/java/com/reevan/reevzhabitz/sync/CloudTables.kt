@@ -51,7 +51,7 @@ sealed class CloudTable<T : CloudRow>(
     data object Habits : CloudTable<CloudHabit>(
         path = "habits",
         columns = "id,name,description,minimal_description,color_key,icon_key,start_date,created_at," +
-            "deleted_on,days,home_position,category_id,deleted,updated_at",
+            "deleted_on,days,month_days,past_schedules,home_position,category_id,deleted,updated_at",
         order = "updated_at.asc,id.asc",
         deletionIsFinal = true,
     ) {
@@ -70,6 +70,8 @@ sealed class CloudTable<T : CloudRow>(
             // into Home on another device would then stay removed in the cloud.
             .put("deleted_on", row.deletedOn?.toString() ?: JSONObject.NULL)
             .put("days", row.days)
+            .put("month_days", row.monthDays)
+            .put("past_schedules", row.pastSchedules)
             .put("home_position", row.homePosition)
             .put("category_id", row.categoryId ?: JSONObject.NULL)
 
@@ -84,6 +86,8 @@ sealed class CloudTable<T : CloudRow>(
             createdAt = json.getLong("created_at"),
             deletedOn = json.optDate("deleted_on"),
             days = json.getInt("days"),
+            monthDays = json.getInt("month_days"),
+            pastSchedules = json.getString("past_schedules"),
             homePosition = json.getInt("home_position"),
             categoryId = if (json.isNull("category_id")) null else json.getString("category_id"),
             deleted = json.getBoolean("deleted"),

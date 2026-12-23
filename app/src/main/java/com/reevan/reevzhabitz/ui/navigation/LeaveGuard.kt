@@ -38,18 +38,22 @@ class LeaveGuard {
 
 /**
  * While this screen is shown and [enabled] is true, every attempt to leave it is held up and
- * handed to [onAttempt] with the back stack the user was heading for.
+ * handed to [onAttempt] with the back stack the user was heading for — except for targets
+ * [letsThrough] lets go by, which don't really leave it (the Edit Habit editor coming back from
+ * its own Advanced options page).
  */
 @Composable
 fun LeaveGuard.InterceptLeaving(
     enabled: Boolean,
+    letsThrough: (target: List<Destination>) -> Boolean = { false },
     onAttempt: (target: List<Destination>) -> Unit,
 ) {
     val currentEnabled by rememberUpdatedState(enabled)
+    val currentLetsThrough by rememberUpdatedState(letsThrough)
     val currentOnAttempt by rememberUpdatedState(onAttempt)
     DisposableEffect(this) {
         val interceptor: (List<Destination>) -> Boolean = { target ->
-            if (currentEnabled) {
+            if (currentEnabled && !currentLetsThrough(target)) {
                 currentOnAttempt(target)
                 true
             } else {

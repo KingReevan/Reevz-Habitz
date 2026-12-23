@@ -8,7 +8,11 @@ import com.reevan.reevzhabitz.data.Category
 import com.reevan.reevzhabitz.data.Completion
 import com.reevan.reevzhabitz.data.Habit
 import com.reevan.reevzhabitz.data.HabitDatabase
+import com.reevan.reevzhabitz.data.PastSchedule
+import com.reevan.reevzhabitz.data.Schedule
+import com.reevan.reevzhabitz.data.isDueOn
 import com.reevan.reevzhabitz.data.newUuid
+import com.reevan.reevzhabitz.data.schedule
 import com.reevan.reevzhabitz.sync.CloudApi
 import com.reevan.reevzhabitz.sync.CloudCategory
 import com.reevan.reevzhabitz.sync.CloudCompletion
@@ -375,6 +379,41 @@ class CloudSyncTest {
     }
 
     @Test
+    fun aChangeOfDays_goesBothWays_withTheDaysBeforeIt() = runBlocking {
+        val pushups = addHabit("Pushups")
+        signIn()
+        val id = uuidOf(pushups)
+
+        // Here: Mondays and Thursdays from today on.
+        habits.changeSchedule(pushups, Schedule.Weekly(setOf(DayOfWeek.MONDAY, DayOfWeek.THURSDAY)), today)
+        sync.sync()
+        val up = cloud.habit(id)!!
+        assertEquals(1 or 8, up.days)
+        assertEquals(0, up.monthDays)
+        assertEquals("2026-12-13:w1234567", up.pastSchedules)
+        nothingWaiting()
+
+        // There: the 1st and 15th of the month from tomorrow on. It comes down whole, past and all.
+        cloud.change(
+            CloudTable.Habits,
+            up.copy(days = 127, monthDays = 1 or (1 shl 14), pastSchedules = "2026-12-13:w1234567;2026-12-14:w14"),
+        )
+        sync.sync()
+        val here = habits.getById(pushups)!!
+        assertEquals(Schedule.Monthly(setOf(1, 15)), here.schedule)
+        assertEquals(
+            listOf(
+                PastSchedule(today.minusDays(1), Schedule.EveryDay),
+                PastSchedule(today, Schedule.Weekly(setOf(DayOfWeek.MONDAY, DayOfWeek.THURSDAY))),
+            ),
+            here.pastSchedules,
+        )
+        assertTrue(here.isDueOn(today))              // a Monday, by the days it had today
+        assertFalse(here.isDueOn(today.plusDays(3))) // Thursday the 17th: not the 1st or 15th
+        nothingWaiting()
+    }
+
+    @Test
     fun theLastChangeWins_butADeletedHabitStaysDeleted() = runBlocking {
         val read = addHabit("Read")
         val walk = addHabit("Walk")
@@ -525,7 +564,13 @@ class CloudSyncTest {
     /** What the Data API is sent and reads back: real org.json, so it runs here, not on the JVM. */
     @Test
     fun rowsReadBackAsTheyWereWritten() {
-        val habit = cloudHabit("Read").copy(deletedOn = today, categoryId = null, days = 96)
+        val habit = cloudHabit("Read").copy(
+            deletedOn = today,
+            categoryId = null,
+            days = 96,
+            monthDays = 1 shl 30,
+            pastSchedules = "2026-12-01:w14",
+        )
         val json = CloudTable.Habits.toJson(habit)
         // A deletion is never sent for habits, but "back on Home" (null) must be.
         assertFalse(json.has("deleted"))

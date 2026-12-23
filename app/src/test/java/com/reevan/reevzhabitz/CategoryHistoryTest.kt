@@ -1,5 +1,7 @@
 package com.reevan.reevzhabitz
 
+import com.reevan.reevzhabitz.data.HabitSchedule
+import com.reevan.reevzhabitz.data.Schedule
 import com.reevan.reevzhabitz.ui.statistics.CategoryDay
 import com.reevan.reevzhabitz.ui.statistics.CategoryDayStatus
 import com.reevan.reevzhabitz.ui.statistics.CategoryHistory
@@ -27,7 +29,7 @@ class CategoryHistoryTest {
         deletedOn: LocalDate? = null,
         days: Set<DayOfWeek> = DayOfWeek.entries.toSet(),
         createdOn: LocalDate = start.minusDays(1),
-    ) = HabitHistory(start, createdOn, deletedOn, done, today, days, minimal)
+    ) = HabitHistory(start, createdOn, deletedOn, done, today, HabitSchedule(Schedule.Weekly(days)), minimal)
 
     private fun category(vararg habits: HabitHistory) = CategoryHistory(habits.toList(), today)
 

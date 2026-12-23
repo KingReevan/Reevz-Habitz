@@ -1,9 +1,10 @@
 package com.reevan.reevzhabitz.ui.habitform
 
 import com.reevan.reevzhabitz.data.Habit
-import com.reevan.reevzhabitz.data.Weekdays
+import com.reevan.reevzhabitz.data.HabitSchedule
+import com.reevan.reevzhabitz.data.Schedule
+import com.reevan.reevzhabitz.data.withSchedule
 import com.reevan.reevzhabitz.util.capitalizeWords
-import java.time.DayOfWeek
 import java.time.LocalDate
 
 /**
@@ -11,8 +12,9 @@ import java.time.LocalDate
  *
  * Every field is required — the [minimalDescription] (the habit's minimal version) too — and
  * nothing is preselected — the user assigns colour and icon
- * themselves. Start date is the exception: it defaults to tomorrow, as the spec asks. So are the
- * [days] from Advanced options: every day, unless the user picks some; at least one is needed.
+ * themselves. Start date is the exception: it defaults to tomorrow, as the spec asks. So is the
+ * [schedule] from Advanced options: every day, unless the user picks some weekdays or days of the
+ * month; at least one day is needed.
  * And [categoryId]: a habit may be in no category.
  */
 data class HabitDraft(
@@ -22,13 +24,13 @@ data class HabitDraft(
     val colorKey: String?,
     val iconKey: String?,
     val startDate: LocalDate,
-    val days: Set<DayOfWeek> = Weekdays.EveryDay,
+    val schedule: Schedule = Schedule.EveryDay,
     val categoryId: Long? = null,
 ) {
     val isComplete: Boolean
         get() = name.isNotBlank() && description.isNotBlank() &&
             minimalDescription.isNotBlank() && colorKey != null && iconKey != null &&
-            days.isNotEmpty()
+            schedule.isValid
 
     /**
      * The habit to store. The name is trimmed and gets the same word capitalisation the name field
@@ -46,9 +48,8 @@ data class HabitDraft(
             iconKey = iconKey!!,
             startDate = maxOf(startDate, today),
             createdAt = createdAt,
-            days = days,
             categoryId = categoryId,
-        )
+        ).withSchedule(HabitSchedule(schedule))
     }
 }
 

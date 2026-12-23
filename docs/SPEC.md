@@ -148,8 +148,17 @@ At the bottom right of this screen will be a button labelled 'Create.' When it i
 Some habits only occur on certain days of the week (like only Monday, or Tuesday and Friday). While adding a habit, a small advanced options icon sits at the bottom left of the screen, beside 'Create'. Clicking it opens a new page (`Home > Menu > Add Habit > Advanced`); the back button returns to the Add Habit page exactly as it was left, mid-creation. This page holds customisations of individual habits that most habits never need, so future ones go here too without cluttering the form.
 
 - **Repeat on**: seven day circles, one per day of the week. By default every day is on, so the habit appears every single day. Turning days off makes the habit appear on Home only on the days left on. At least one day is needed. When not every day is on, the chosen days show next to the icon (e.g. 'Tue, Fri').
-- The days are chosen when the habit is created and can't be changed later in Edit Habit, so its statistics never shift.
+- ~~The days are chosen when the habit is created and can't be changed later in Edit Habit, so its statistics never shift.~~ Changed 2026-12-23: see below.
 - In Statistics, the days a habit isn't set to appear on are grey circles (like future days) and count for nothing: they aren't in X/Y and don't break a streak.
+
+> **Changed 2026-12-23 — days can change, and can be days of the month.** Asked for in these words:
+> "I want to be able to edit a habit so that it only occurs on certain days of the week. Currently, this can only be done through 'Add habit'. But I want to be able to do this for an existing habit too. For example, if I decide to do pushups every monday and thursday instead of everyday. Also, keep an option where I am able to choose the days of a month where I must do that habit (I don't need it now but it will be useful later)."
+>
+> - **Edit Habit has Advanced options too**, the same icon at the bottom left of the editor (`… > Edit Habit > Edit > Advanced`), showing the habit's days. Going back returns to the editor as it was left; Save saves the new days with everything else. Leaving the editor with unsaved changes asks first, from the Advanced page as well.
+> - **Repeat on** has a toggle: **Days of the week** (the seven circles, as before) or **Days of the month** (the numbers 1 to 31). A habit uses one or the other, not both (owner's choice). Either way at least one day is needed; the chosen days show next to the icon (e.g. 'Mon, Thu' or 'Monthly: 1st, 15th').
+> - **The past keeps its days** (owner's choice): a change counts **from today on** (owner's choice), or from tomorrow if the habit is already ticked today, so that tick still counts. Every earlier day keeps the days the habit had then, so its statistics don't shift: a Monday that was due before the change is still due in its history. The Advanced page in Edit says so.
+> - **A month without the day skips it** (owner's choice): a habit on the 31st is not due in a month with 30 days, and nothing is due in its place. The page says so when such a day is picked.
+> - Home and Statistics go by the days in force on each day. Category statistics follow their habits' days. The days (and the earlier ones) sync like the rest of a habit.
 
 ---
 ## Remove Habit
@@ -164,6 +173,8 @@ After user clicks on the `Edit Habit` button in the Menu they will be taken to t
 2. Habit Description
 3. Color
 4. Icon
+
+> **Added 2026-12-23:** the days the habit is due on, in **Advanced options** (see Add Habit Screen → Advanced options). A change counts from today on; earlier days keep the days they had.
 
 > **Added 2026-12-07:** the **Minimal version** (see Home → Minimal completion) can be edited here too. It is required: habits created before minimal completion existed have none, and their first edit asks for one. Until they have one, their Home menu says to add it here.
 
@@ -217,7 +228,7 @@ The settings section will only have these 2 buttons for now.
 > "I want you to add Neon DB cloud sync to this app. You must do it exactly as how it is done with this app: C:\Users\reeva\AndroidStudioProjects\ReevzActz". Neon project: **the same one as Reevz Actz** (owner's choice), so one account works for both apps.
 >
 > Between Theme and Data, Settings has a **Cloud backup** section, as in Reevz Actz. Signed out, "Back up and sync" has a **Sign in** button that opens a sign-in dialog (email and password, or "Create an account"); signed in, it shows the email, how syncing is going ("Synced at 1:43 PM", "Syncing…", "Offline. Changes sync when you're back online.") and **Sign out**. The app works exactly the same signed out — nothing leaves the phone until you sign in.
-> - *What syncs:* habits (everything about them: name, description, minimal version, colour, icon, start date, weekdays, place in Habit Order, category, removed with stats kept), ticks (full and minimal, and unticking) and categories. Not the theme, the old list sort or the timers — they are per device.
+> - *What syncs:* habits (everything about them: name, description, minimal version, colour, icon, start date, weekdays or days of the month and the days they had before, place in Habit Order, category, removed with stats kept), ticks (full and minimal, and unticking) and categories. Not the theme, the old list sort or the timers — they are per device.
 > - *Signing in* sends everything on the phone up to the account and brings the account's habits down, so two phones signing into one account end up with both sets. *Signing out* keeps everything on the phone.
 > - *When:* a moment after each change; when the app comes on screen; and every minute while it's on screen, to bring in another device's changes. Changes made offline wait and go up later. No background sync while the app is closed (as in Reevz Actz).
 > - *Conflicts (my default; not asked):* the last change to reach the cloud wins, per habit, tick or category, and a change here that hasn't gone up yet is kept over the cloud's older one. **Except deletions:** a habit removed without its stats, a cleared deleted habit, or a deleted category stays deleted everywhere, even if another device edited it meanwhile.

@@ -1,11 +1,13 @@
 package com.reevan.reevzhabitz
 
 import com.reevan.reevzhabitz.data.Habit
+import com.reevan.reevzhabitz.data.Schedule
 import com.reevan.reevzhabitz.ui.habitform.HabitEdits
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.DayOfWeek
 import java.time.LocalDate
 
 class HabitEditsTest {
@@ -67,6 +69,7 @@ class HabitEditsTest {
             colorKey = "coral",
             iconKey = "run",
             categoryId = 9,
+            schedule = Schedule.Weekly(setOf(DayOfWeek.MONDAY)),
         ).applyTo(original.copy(deletedOn = null))
 
         assertEquals("Go For A Run", edited.name)
@@ -75,8 +78,11 @@ class HabitEditsTest {
         assertEquals("coral", edited.colorKey)
         assertEquals("run", edited.iconKey)
         assertEquals(9L, edited.categoryId)
-        // Not editable: identity, schedule and creation time carry over untouched.
+        // Not here: identity and creation time carry over untouched, and so does the schedule —
+        // a new one is written on its own, from today on (HabitDao.changeSchedule).
         assertEquals(original.id, edited.id)
+        assertEquals(original.days, edited.days)
+        assertEquals(original.pastSchedules, edited.pastSchedules)
         assertEquals(original.startDate, edited.startDate)
         assertEquals(original.createdAt, edited.createdAt)
     }
@@ -87,6 +93,21 @@ class HabitEditsTest {
         assertFalse(unchanged.copy(name = " ").isComplete)
         assertFalse(unchanged.copy(description = "").isComplete)
         assertFalse(unchanged.copy(minimalDescription = " ").isComplete)
+    }
+
+    @Test
+    fun changingItsDays_isAChange_andNeedsAtLeastOneDay() {
+        val mondays = unchanged.copy(schedule = Schedule.Weekly(setOf(DayOfWeek.MONDAY)))
+        assertTrue(mondays.changes(original))
+        assertTrue(mondays.changesSchedule(original))
+        assertFalse(unchanged.changesSchedule(original))
+        assertFalse(unchanged.copy(schedule = Schedule.Weekly(emptySet())).isComplete)
+        val monthly = unchanged.copy(schedule = Schedule.Monthly(setOf(1)))
+        assertTrue(monthly.changes(original))
+        assertTrue(monthly.isComplete)
+        assertFalse(unchanged.copy(schedule = Schedule.Monthly(emptySet())).isComplete)
+        // The same days, picked again, are no change.
+        assertFalse(unchanged.copy(schedule = Schedule.Weekly(DayOfWeek.entries.toSet())).changes(original))
     }
 
     @Test

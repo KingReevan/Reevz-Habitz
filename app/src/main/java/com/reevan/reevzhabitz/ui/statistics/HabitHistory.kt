@@ -1,7 +1,6 @@
 package com.reevan.reevzhabitz.ui.statistics
 
-import com.reevan.reevzhabitz.data.Weekdays
-import java.time.DayOfWeek
+import com.reevan.reevzhabitz.data.HabitSchedule
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -19,7 +18,10 @@ enum class DayStatus {
     /** Still to come. Grey. */
     FUTURE,
 
-    /** A weekday the habit isn't due on: neither done nor missed. Grey, like [FUTURE]. */
+    /**
+     * A day the habit isn't due on by the schedule it had then (not one of its weekdays or days
+     * of the month): neither done nor missed. Grey, like [FUTURE].
+     */
     NOT_SCHEDULED,
 
     /** After the habit was deleted: it no longer existed, so neither done nor missed. Grey. */
@@ -43,9 +45,11 @@ data class StatsSummary(
  * rules can be tested exhaustively.
  *
  * The rules (agreed with the owner):
- * - A habit is due from [startDate] on each of its [days] (every day unless chosen otherwise).
+ * - A habit is due from [startDate] on the days of its [schedule] (every day unless chosen
+ *   otherwise): some weekdays, or some days of the month. Each day goes by the schedule in force
+ *   that day, so changing a habit's days in Edit Habit never changes the days before the change.
  *   Due days before [startDate] show red in the calendar but never count in the numbers.
- * - Any other weekday is not due: grey, and it counts for nothing — it neither adds to X/Y nor
+ * - Any other day is not due: grey, and it counts for nothing — it neither adds to X/Y nor
  *   breaks a streak. A Monday-and-Friday habit done every Monday and Friday has an unbroken
  *   streak, counted in due days.
  * - A day "settles" once it is over. Today — or for a deleted habit, its deletion day — has not
@@ -65,8 +69,8 @@ class HabitHistory(
     val deletedOn: LocalDate?,
     doneDays: Collection<LocalDate>,
     val today: LocalDate,
-    /** The weekdays it is due on. */
-    val days: Set<DayOfWeek> = Weekdays.EveryDay,
+    /** The days it is due on, then and now. */
+    val schedule: HabitSchedule = HabitSchedule.EveryDay,
     /** Days done in the habit's minimal version only; not also in [doneDays]. */
     minimalDays: Collection<LocalDate> = emptyList(),
 ) {
@@ -92,7 +96,7 @@ class HabitHistory(
         else -> DayStatus.MISSED
     }
 
-    private fun isDue(day: LocalDate): Boolean = day.dayOfWeek in days
+    private fun isDue(day: LocalDate): Boolean = schedule.isDue(day)
 
     val summary: StatsSummary by lazy { computeSummary() }
 

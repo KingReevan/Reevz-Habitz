@@ -8,8 +8,11 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.reevan.reevzhabitz.data.Category
 import com.reevan.reevzhabitz.data.HabitDatabase
 import com.reevan.reevzhabitz.data.HomeSort
+import com.reevan.reevzhabitz.data.PastSchedule
+import com.reevan.reevzhabitz.data.Schedule
 import com.reevan.reevzhabitz.data.ThemeMode
 import com.reevan.reevzhabitz.data.Weekdays
+import com.reevan.reevzhabitz.data.schedule
 import com.reevan.reevzhabitz.ui.common.HomePositionOrder
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -355,9 +358,64 @@ class MigrationTest {
         }
     }
 
+    @Test
+    fun v6ToCurrent_keepsEverything_andEveryHabitKeepsItsWeekdaysWithNoPastSchedule() {
+        // 3 Oct 2026 is a Saturday: the 5th a Monday, the 8th a Thursday.
+        create(6, V6_SCHEMA) {
+            execSQL(
+                "INSERT INTO categories (id, name, colorKey, iconKey, uuid, dirty) VALUES " +
+                    "(1, 'Cardio', 'coral', 'run', 'c-1', 0)",
+            )
+            execSQL(
+                "INSERT INTO habits (id, name, description, colorKey, iconKey, startDate, createdAt, " +
+                    "deletedOn, days, homePosition, minimalDescription, categoryId, uuid, dirty) VALUES " +
+                    "(1, 'Pushups', 'Three sets.', 'red', 'dumbbell', $start, 1000, NULL, 9, 0, 'One set.', 1, 'h-1', 0), " +
+                    "(2, 'Read', 'Ten pages.', 'teal', 'book', $start, 2000, NULL, 127, 1, 'Two.', NULL, 'h-2', 1)",
+            )
+            execSQL(
+                "INSERT INTO completions (habitId, date, minimal, dirty) VALUES " +
+                    "(1, ${start + 2}, 0, 0), (2, $start, 1, 0), (2, ${start + 1}, 0, 1)",
+            )
+            execSQL("INSERT INTO erased_rows (uuid, kind) VALUES ('h-gone', 'habit')")
+            execSQL("INSERT INTO app_settings (id, themeMode, homeSort) VALUES (1, 'LIGHT', 'ALPHABETICAL')")
+        }
+
+        open { db ->
+            val pushups = db.habitDao().getById(1)!!
+            assertEquals(setOf(DayOfWeek.MONDAY, DayOfWeek.THURSDAY), pushups.days)
+            assertEquals(emptySet<Int>(), pushups.monthDays)
+            assertEquals(emptyList<PastSchedule>(), pushups.pastSchedules)
+            assertEquals(Schedule.Weekly(setOf(DayOfWeek.MONDAY, DayOfWeek.THURSDAY)), pushups.schedule)
+            assertEquals(Schedule.EveryDay, db.habitDao().getById(2)!!.schedule)
+            assertEquals(listOf("h-1", "h-2"), listOf(pushups.uuid, db.habitDao().getById(2)!!.uuid))
+            assertEquals(1L, pushups.categoryId)
+            // Due on its weekdays, as before: Home on Monday the 5th has both, Tuesday only Read.
+            assertEquals(
+                listOf("Pushups", "Read"),
+                db.habitDao().observeDueOn(day.plusDays(2)).first().map { it.habit.name }.sorted(),
+            )
+            assertEquals(listOf("Read"), db.habitDao().observeDueOn(day.plusDays(3)).first().map { it.habit.name })
+            // What was waiting to go up still is, and nothing more: the habit, the tick, the erased row.
+            assertEquals(3, db.syncDao().observeUnsynced().first())
+            assertEquals(listOf("h-gone"), db.syncDao().erased("habit"))
+            assertEquals(1, minimalTicks(db))
+            assertEquals(ThemeMode.LIGHT, db.appSettingsDao().get()!!.themeMode)
+            assertEquals(CURRENT_VERSION, db.openHelper.readableDatabase.version)
+
+            // Its days can now change; the days before keep the old ones.
+            db.habitDao().changeSchedule(1, Schedule.Weekly(setOf(DayOfWeek.TUESDAY)), today = day.plusDays(4))
+            val changed = db.habitDao().getById(1)!!
+            assertEquals(
+                listOf(PastSchedule(day.plusDays(3), Schedule.Weekly(setOf(DayOfWeek.MONDAY, DayOfWeek.THURSDAY)))),
+                changed.pastSchedules,
+            )
+            assertEquals(1, changed.dirty)
+        }
+    }
+
     private companion object {
         const val NAME = "migration-test.db"
-        const val CURRENT_VERSION = 6
+        const val CURRENT_VERSION = 7
 
         val ROOM_MASTER = "CREATE TABLE IF NOT EXISTS room_master_table " +
             "(id INTEGER PRIMARY KEY,identity_hash TEXT)"
@@ -424,6 +482,34 @@ class MigrationTest {
             ROOM_MASTER,
             "INSERT OR REPLACE INTO room_master_table (id,identity_hash) " +
                 "VALUES(42, '31b8e1ce3ac381f8dcc441244a29c2d3')",
+        )
+
+        /** v6 exactly as `app/schemas/com.reevan.reevzhabitz.data.HabitDatabase/6.json` has it. */
+        val V6_SCHEMA = listOf(
+            "CREATE TABLE IF NOT EXISTS `habits` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`name` TEXT NOT NULL, `description` TEXT NOT NULL, `colorKey` TEXT NOT NULL, `iconKey` " +
+                "TEXT NOT NULL, `startDate` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `deletedOn` " +
+                "INTEGER, `days` INTEGER NOT NULL DEFAULT 127, `homePosition` INTEGER NOT NULL DEFAULT 0, " +
+                "`minimalDescription` TEXT NOT NULL DEFAULT '', `categoryId` INTEGER, `uuid` TEXT NOT " +
+                "NULL DEFAULT '', `dirty` INTEGER NOT NULL DEFAULT 0)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS `index_habits_uuid` ON `habits` (`uuid`)",
+            "CREATE TABLE IF NOT EXISTS `completions` (`habitId` INTEGER NOT NULL, `date` INTEGER NOT " +
+                "NULL, `minimal` INTEGER NOT NULL DEFAULT 0, `dirty` INTEGER NOT NULL DEFAULT 0, PRIMARY " +
+                "KEY(`habitId`, `date`), FOREIGN KEY(`habitId`) REFERENCES `habits`(`id`) ON UPDATE NO " +
+                "ACTION ON DELETE CASCADE )",
+            APP_SETTINGS,
+            "CREATE TABLE IF NOT EXISTS `categories` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT " +
+                "NULL, `name` TEXT NOT NULL, `colorKey` TEXT NOT NULL, `iconKey` TEXT NOT NULL, `uuid` " +
+                "TEXT NOT NULL DEFAULT '', `dirty` INTEGER NOT NULL DEFAULT 0)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS `index_categories_uuid` ON `categories` (`uuid`)",
+            "CREATE TABLE IF NOT EXISTS `erased_rows` (`uuid` TEXT NOT NULL, `kind` TEXT NOT NULL, " +
+                "PRIMARY KEY(`uuid`))",
+            "CREATE TABLE IF NOT EXISTS `erased_completions` (`habitId` INTEGER NOT NULL, `date` " +
+                "INTEGER NOT NULL, PRIMARY KEY(`habitId`, `date`), FOREIGN KEY(`habitId`) REFERENCES " +
+                "`habits`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+            ROOM_MASTER,
+            "INSERT OR REPLACE INTO room_master_table (id,identity_hash) " +
+                "VALUES(42, '7f1d4344eadc2ad16f4274dc896550e3')",
         )
 
         /** v5 exactly as `app/schemas/com.reevan.reevzhabitz.data.HabitDatabase/5.json` has it. */

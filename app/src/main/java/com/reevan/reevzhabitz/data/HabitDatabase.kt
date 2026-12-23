@@ -23,6 +23,9 @@ import androidx.room.migration.Migration
  * - v6: cloud sync — `uuid` on habits and categories, `dirty` on them and on completions, and
  *   `erased_rows` / `erased_completions` for deletions not yet sent. Hand-written:
  *   [MIGRATION_5_6] (each existing row needs its own uuid); still only added columns and tables.
+ * - v7: `habits.monthDays` (default 0: by weekdays, as before) and `habits.pastSchedules`
+ *   (default "": never changed), so a habit's days can be changed in Edit Habit — or be days of
+ *   the month — without its past statistics shifting. Auto-migrated: two added columns.
  *
  * v1 has been on the phone, holding real habit history, since 2026-10-03: it is frozen. Never
  * edit it in place — every schema change is a version bump plus a migration here. Adding a
@@ -39,13 +42,14 @@ import androidx.room.migration.Migration
         ErasedRow::class,
         ErasedCompletion::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3, spec = SeedHomePositions::class),
         AutoMigration(from = 3, to = 4),
         AutoMigration(from = 4, to = 5),
+        AutoMigration(from = 6, to = 7),
     ],
 )
 @TypeConverters(Converters::class)

@@ -10,7 +10,11 @@ import com.reevan.reevzhabitz.data.Habit
 import com.reevan.reevzhabitz.data.HabitDatabase
 import com.reevan.reevzhabitz.data.HomeSort
 import com.reevan.reevzhabitz.data.MINIMAL_PER_MONTH
+import com.reevan.reevzhabitz.data.PastSchedule
+import com.reevan.reevzhabitz.data.Schedule
 import com.reevan.reevzhabitz.data.ThemeMode
+import com.reevan.reevzhabitz.data.isDueOn
+import com.reevan.reevzhabitz.data.schedule
 import com.reevan.reevzhabitz.ui.habitform.HabitEdits
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -121,6 +125,66 @@ class HabitDatabaseTest {
         assertEquals(setOf(everyDay, weekends), dueOn(day.plusDays(1)))   // Sunday
         assertEquals(setOf(everyDay, mondays), dueOn(day.plusDays(2)))    // Monday
         assertEquals(setOf(everyDay), dueOn(day.plusDays(3)))             // Tuesday
+    }
+
+    @Test
+    fun changingItsDays_keepsTheDaysBefore_andCountsFromToday_orTomorrowOnceTicked() = runBlocking {
+        val dao = db.habitDao()
+        val today = day.plusDays(9) // Monday 12 October
+        val pushups = dao.insertOnTop(habit("Pushups"))
+        val read = dao.insertOnTop(habit("Read"))
+        db.completionDao().markDone(Completion(read, today))
+        suspend fun dueOn(date: LocalDate) = dao.observeDueOn(date).first().map { it.habit.name }.toSet()
+        val tuesdaysAndFridays = Schedule.Weekly(setOf(TUESDAY, FRIDAY))
+
+        // Pushups, not ticked today: Tuesdays and Fridays from today on, so it leaves Home now.
+        dao.changeSchedule(pushups, tuesdaysAndFridays, today)
+        assertEquals(setOf("Read"), dueOn(today))
+        val changed = dao.getById(pushups)!!
+        assertEquals(tuesdaysAndFridays, changed.schedule)
+        assertEquals(listOf(PastSchedule(today.minusDays(1), Schedule.EveryDay)), changed.pastSchedules)
+        assertEquals(2, changed.dirty)
+        assertTrue(changed.isDueOn(day.plusDays(1))) // Sunday the 4th: every day, back then
+
+        // Read, ticked today: from tomorrow, so today stays on Home, done, and still counts.
+        dao.changeSchedule(read, tuesdaysAndFridays, today)
+        assertEquals(listOf("Read" to true), dao.observeDueOn(today).first().map { it.habit.name to it.done })
+        assertEquals(listOf(PastSchedule(today, Schedule.EveryDay)), dao.getById(read)!!.pastSchedules)
+        assertEquals(setOf("Pushups", "Read"), dueOn(today.plusDays(1))) // Tuesday
+        assertEquals(emptySet<String>(), dueOn(today.plusDays(2)))       // Wednesday
+
+        // The same days again: nothing changes, nothing to send.
+        val before = dao.getById(read)!!
+        dao.changeSchedule(read, tuesdaysAndFridays, today)
+        assertEquals(before, dao.getById(read)!!)
+
+        // Days of the month instead, the same day: the Tuesdays-and-Fridays stretch never was.
+        dao.changeSchedule(pushups, Schedule.Monthly(setOf(1, 13, 31)), today)
+        val monthly = dao.getById(pushups)!!
+        assertEquals(setOf(1, 13, 31), monthly.monthDays)
+        assertEquals(DayOfWeek.entries.toSet(), monthly.days)
+        assertEquals(listOf(PastSchedule(today.minusDays(1), Schedule.EveryDay)), monthly.pastSchedules)
+        assertEquals(setOf("Pushups", "Read"), dueOn(today.plusDays(1))) // the 13th, a Tuesday
+        assertEquals(setOf("Read"), dueOn(today.plusDays(4)))            // Friday the 16th
+        assertEquals(setOf("Pushups"), dueOn(day.plusDays(28)))          // Saturday the 31st
+        // Stored as a mask and as readable text (the same text goes to the cloud).
+        db.openHelper.readableDatabase.query("SELECT monthDays, pastSchedules FROM habits WHERE id = $pushups")
+            .use {
+                it.moveToFirst()
+                assertEquals(1 or (1 shl 12) or (1 shl 30), it.getInt(0))
+                assertEquals("2026-10-11:w1234567", it.getString(1))
+            }
+
+        // Saved together with other edits, in one go.
+        dao.updateWithSchedule(monthly.copy(name = "Push Ups"), Schedule.EveryDay, today)
+        assertEquals("Push Ups", dao.getById(pushups)!!.name)
+        assertEquals(Schedule.EveryDay, dao.getById(pushups)!!.schedule)
+        assertEquals(emptyList<PastSchedule>(), dao.getById(pushups)!!.pastSchedules)
+
+        // A habit not started yet has no past to keep: the new days are simply its days.
+        val later = dao.insertOnTop(habit("Later").copy(startDate = today.plusDays(3)))
+        dao.changeSchedule(later, Schedule.Weekly(setOf(SUNDAY)), today)
+        assertEquals(emptyList<PastSchedule>(), dao.getById(later)!!.pastSchedules)
     }
 
     @Test
@@ -319,6 +383,7 @@ class HabitDatabaseTest {
             colorKey = "green",
             iconKey = "coffee",
             categoryId = null,
+            schedule = stored.schedule,
         ).applyTo(stored)
         db.habitDao().update(edited)
 
@@ -552,6 +617,12 @@ class HabitDatabaseTest {
         assertEquals(listOf(3, 2), listOf(dirtyOf(a), dirtyOf(b)))
         dao.setHomeOrder(listOf(b, a))
         assertEquals(listOf(3, 2), listOf(dirtyOf(a), dirtyOf(b)))
+
+        // Edit Habit's new days; the same days again change nothing.
+        dao.changeSchedule(b, Schedule.Weekly(setOf(MONDAY)), today = day)
+        assertEquals(3, dirtyOf(b))
+        dao.changeSchedule(b, Schedule.Weekly(setOf(MONDAY)), today = day)
+        assertEquals(3, dirtyOf(b))
 
         val cardio = db.categoryDao().create(category("Cardio"), listOf(a))
         assertEquals(1, db.categoryDao().getById(cardio)!!.dirty)

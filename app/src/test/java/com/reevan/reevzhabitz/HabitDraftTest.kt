@@ -1,5 +1,8 @@
 package com.reevan.reevzhabitz
 
+import com.reevan.reevzhabitz.data.PastSchedule
+import com.reevan.reevzhabitz.data.Schedule
+import com.reevan.reevzhabitz.data.schedule
 import com.reevan.reevzhabitz.ui.habitform.HabitDraft
 import com.reevan.reevzhabitz.ui.habitform.defaultStartDate
 import com.reevan.reevzhabitz.ui.habitform.isSelectableStartDate
@@ -41,14 +44,25 @@ class HabitDraftTest {
         assertFalse(complete.copy(name = "   ").isComplete)
         assertFalse(complete.copy(colorKey = null).isComplete)
         assertFalse(complete.copy(iconKey = null).isComplete)
-        assertFalse(complete.copy(days = emptySet()).isComplete)
+        assertFalse(complete.copy(schedule = Schedule.Weekly(emptySet())).isComplete)
+        assertFalse(complete.copy(schedule = Schedule.Monthly(emptySet())).isComplete)
     }
 
     @Test
     fun days_defaultToEveryDay_andAPickedSetIsKept() {
         assertEquals(DayOfWeek.entries.toSet(), complete.toHabit(today, 0).days)
+        assertEquals(emptySet<Int>(), complete.toHabit(today, 0).monthDays)
         val picked = setOf(DayOfWeek.TUESDAY, DayOfWeek.FRIDAY)
-        assertEquals(picked, complete.copy(days = picked).toHabit(today, 0).days)
+        assertEquals(picked, complete.copy(schedule = Schedule.Weekly(picked)).toHabit(today, 0).days)
+    }
+
+    @Test
+    fun daysOfTheMonth_areKept_andItsWeekdaysAreEveryDay() {
+        val habit = complete.copy(schedule = Schedule.Monthly(setOf(1, 15, 31))).toHabit(today, 0)
+        assertEquals(setOf(1, 15, 31), habit.monthDays)
+        assertEquals(DayOfWeek.entries.toSet(), habit.days)
+        assertEquals(Schedule.Monthly(setOf(1, 15, 31)), habit.schedule)
+        assertEquals(emptyList<PastSchedule>(), habit.pastSchedules)
     }
 
     @Test

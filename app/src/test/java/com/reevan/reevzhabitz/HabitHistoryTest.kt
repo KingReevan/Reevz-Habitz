@@ -1,5 +1,8 @@
 package com.reevan.reevzhabitz
 
+import com.reevan.reevzhabitz.data.HabitSchedule
+import com.reevan.reevzhabitz.data.PastSchedule
+import com.reevan.reevzhabitz.data.Schedule
 import com.reevan.reevzhabitz.ui.statistics.DayStatus
 import com.reevan.reevzhabitz.ui.statistics.HabitHistory
 import com.reevan.reevzhabitz.ui.statistics.StatsSummary
@@ -26,7 +29,8 @@ class HabitHistoryTest {
         now: LocalDate = today,
         days: Set<DayOfWeek> = DayOfWeek.entries.toSet(),
         minimal: List<LocalDate> = emptyList(),
-    ) = HabitHistory(startDate, createdOn, deletedOn, done, now, days, minimal)
+        schedule: HabitSchedule = HabitSchedule(Schedule.Weekly(days)),
+    ) = HabitHistory(startDate, createdOn, deletedOn, done, now, schedule, minimal)
 
     // October 2026 starts on a Thursday, so today (the 15th) is a Thursday.
     private val mondaysAndFridays = setOf(DayOfWeek.MONDAY, DayOfWeek.FRIDAY)
@@ -229,6 +233,61 @@ class HabitHistoryTest {
                 })
             }
         }
+    }
+
+    // ---- A schedule changed in Edit Habit --------------------------------------------------
+
+    @Test
+    fun changedDays_theDaysBeforeKeepTheOldSchedule_soTheirNumbersStay() {
+        // Every day up to the 9th, then Mondays and Fridays from the 10th.
+        val schedule = HabitSchedule(
+            Schedule.Weekly(mondaysAndFridays),
+            listOf(PastSchedule(d(9), Schedule.EveryDay)),
+        )
+        val done = (1..9).filter { it != 4 }.map { d(it) } + d(12)
+        val h = history(done = done, schedule = schedule)
+        assertEquals(DayStatus.MISSED, h.statusOn(d(4)))           // a Sunday, due back then
+        assertEquals(DayStatus.DONE, h.statusOn(d(6)))             // a Tuesday, due back then
+        assertEquals(DayStatus.NOT_SCHEDULED, h.statusOn(d(11)))   // a Sunday, not any more
+        assertEquals(DayStatus.NOT_SCHEDULED, h.statusOn(d(13)))   // a Tuesday, not any more
+        assertEquals(DayStatus.NOT_SCHEDULED, h.statusOn(today))   // a Thursday
+        // Due: the 1st to the 9th (nine days), then Monday the 12th. The run since the 5th carries
+        // on through the change.
+        assertEquals(StatsSummary(done = 9, due = 10, currentStreak = 6, longestStreak = 6), h.summary)
+        // Exactly what it showed for those days before the change.
+        val before = history(done = done.filter { it <= d(9) }, now = d(10))
+        assertEquals(StatsSummary(done = 8, due = 9, currentStreak = 5, longestStreak = 5), before.summary)
+        (1..9).forEach { assertEquals(before.statusOn(d(it)), h.statusOn(d(it))) }
+    }
+
+    // ---- Habits due on some days of the month ---------------------------------------------
+
+    @Test
+    fun monthDays_onlyThoseDaysAreDue_andTodayWaitsUntilItEnds() {
+        val h = history(
+            done = listOf(d(1, 9), d(1)),
+            startDate = d(1, 9),
+            schedule = HabitSchedule(Schedule.Monthly(setOf(1, 15))),
+        )
+        assertEquals(DayStatus.DONE, h.statusOn(d(1, 9)))
+        assertEquals(DayStatus.MISSED, h.statusOn(d(15, 9)))
+        assertEquals(DayStatus.NOT_SCHEDULED, h.statusOn(d(2)))
+        assertEquals(DayStatus.MISSED, h.statusOn(today))          // the 15th, not ticked yet
+        // Due: 1 and 15 September, 1 October; today not yet. The missed 15th broke the run.
+        assertEquals(StatsSummary(done = 2, due = 3, currentStreak = 1, longestStreak = 1), h.summary)
+    }
+
+    @Test
+    fun monthDays_aMonthWithoutTheDay_skipsIt() {
+        // The 31st only: September has none, so nothing has been due yet.
+        val h = history(
+            done = emptyList(),
+            startDate = d(1, 9),
+            schedule = HabitSchedule(Schedule.Monthly(setOf(31))),
+        )
+        assertEquals(DayStatus.NOT_SCHEDULED, h.statusOn(d(30, 9)))
+        assertEquals(StatsSummary(0, 0, 0, 0), h.summary)
+        assertEquals(DayStatus.FUTURE, h.statusOn(d(31)))
     }
 
     // ---- Habits due on some weekdays only -------------------------------------------------

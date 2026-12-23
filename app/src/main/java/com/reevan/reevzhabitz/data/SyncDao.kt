@@ -210,6 +210,8 @@ interface SyncDao {
                 createdAt = remote.createdAt,
                 deletedOn = remote.deletedOn,
                 days = Weekdays.fromMask(remote.days),
+                monthDays = MonthDays.fromMask(remote.monthDays),
+                pastSchedules = PastSchedule.decode(remote.pastSchedules),
                 homePosition = remote.homePosition,
                 categoryId = categoryId,
             )

@@ -4,6 +4,8 @@ import com.reevan.reevzhabitz.data.Category
 import com.reevan.reevzhabitz.data.ErasedRow
 import com.reevan.reevzhabitz.data.HabitToSync
 import com.reevan.reevzhabitz.data.SyncDao
+import com.reevan.reevzhabitz.data.MonthDays
+import com.reevan.reevzhabitz.data.PastSchedule
 import com.reevan.reevzhabitz.data.Weekdays
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -263,6 +265,8 @@ private fun toCloud(row: HabitToSync) = with(row.habit) {
         createdAt = createdAt,
         deletedOn = deletedOn,
         days = Weekdays.toMask(days),
+        monthDays = MonthDays.toMask(monthDays),
+        pastSchedules = PastSchedule.encode(pastSchedules),
         homePosition = homePosition,
         // A category id that matches none reads as no category (see Category).
         categoryId = row.categoryUuid,

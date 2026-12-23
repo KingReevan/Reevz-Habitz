@@ -60,7 +60,13 @@ import com.reevan.reevzhabitz.timer.TimerNotifications
 import com.reevan.reevzhabitz.timer.TimerState
 import com.reevan.reevzhabitz.timer.formatTimer
 import com.reevan.reevzhabitz.timer.preset
-import com.reevan.reevzhabitz.ui.addhabit.ADVANCED_OPTIONS
+import com.reevan.reevzhabitz.ui.habitform.ADVANCED_OPTIONS
+import com.reevan.reevzhabitz.util.ordinal
+import com.reevan.reevzhabitz.data.schedule
+import com.reevan.reevzhabitz.data.Schedule
+import com.reevan.reevzhabitz.data.PastSchedule
+import com.reevan.reevzhabitz.ui.habitform.DAYS_OF_THE_WEEK
+import com.reevan.reevzhabitz.ui.habitform.DAYS_OF_THE_MONTH
 import com.reevan.reevzhabitz.ui.categories.CATEGORY_NAME
 import com.reevan.reevzhabitz.ui.statistics.CATEGORY_STATS
 import com.reevan.reevzhabitz.ui.statistics.HABIT_STATS
@@ -976,6 +982,43 @@ class AppFlowsTest {
     }
 
     @Test
+    fun addHabit_daysOfTheMonth_makeAMonthlyHabit_andTheWeekdaysWaitAsTheyWere() {
+        openFromMenu("ADD HABIT")
+        waitForText("Create")
+        rule.onNodeWithText("Habit name").performTextInput("pay rent")
+        rule.onNodeWithText("Description").performTextInput("Before the bank shuts.")
+        rule.onNodeWithText(MINIMAL_VERSION).performTextInput("Set up the transfer.")
+        rule.onNodeWithContentDescription("Sky").performScrollTo().performClick()
+        rule.onNodeWithContentDescription("Water").performScrollTo().performClick()
+
+        rule.onNodeWithContentDescription(ADVANCED_OPTIONS).performClick()
+        waitForCrumbs("Home", "Menu", "Add Habit", "Advanced")
+        rule.onNodeWithContentDescription(dayName(DayOfWeek.MONDAY)).performClick() // a weekday off
+        rule.onNodeWithText(DAYS_OF_THE_MONTH).performClick()
+        rule.onNodeWithText("Pick at least one day.").assertIsDisplayed()
+        rule.onNodeWithContentDescription("1st").performScrollTo().performClick()
+        rule.onNodeWithContentDescription("31st").performScrollTo().performClick()
+        rule.onNodeWithText("Monthly: 1st, 31st").assertIsDisplayed()
+        rule.onNodeWithText("In a month without the 31st, that day is skipped.", substring = true)
+            .performScrollTo().assertIsDisplayed()
+        // The weekdays are kept as they were, should it go back to them.
+        rule.onNodeWithText(DAYS_OF_THE_WEEK).performClick()
+        rule.onNodeWithContentDescription(dayName(DayOfWeek.MONDAY)).assertIsOff()
+        rule.onNodeWithContentDescription(dayName(DayOfWeek.TUESDAY)).assertIsOn()
+        rule.onNodeWithText(DAYS_OF_THE_MONTH).performClick()
+        rule.onNodeWithContentDescription("31st").assertIsOn()
+
+        Espresso.pressBack()
+        waitForCrumbs("Home", "Menu", "Add Habit")
+        rule.onNodeWithText("Monthly: 1st, 31st").assertIsDisplayed()
+        rule.onNodeWithText("Create").assertIsEnabled().performClick()
+        waitForText("ADD HABIT")
+        val saved = stored("Pay Rent")!!
+        assertEquals(setOf(1, 31), saved.monthDays)
+        assertEquals(Schedule.Monthly(setOf(1, 31)), saved.schedule)
+    }
+
+    @Test
     fun addHabit_advancedOptionsLeftAlone_makeAnEveryDayHabit() {
         openFromMenu("ADD HABIT")
         waitForText("Create")
@@ -1177,6 +1220,92 @@ class AppFlowsTest {
         rule.onNodeWithText("Discard").performClick()
         waitForText("Editable")
         assertEquals("Editable", runBlocking { db.habitDao().getById(id)!!.name })
+    }
+
+    @Test
+    fun editHabit_advancedOptions_newDaysCountFromToday_andThePastStaysAsItWas() {
+        // Pushups, every day for the last six days, every one done: 6/6, a streak of six.
+        val (id) = insert(habit("Pushups", start = today.minusDays(6)))
+        runBlocking {
+            (1L..6L).forEach { db.completionDao().markDone(Completion(id, today.minusDays(it))) }
+        }
+        val tomorrow = today.plusDays(1).dayOfWeek
+        openFromMenu("EDIT HABIT")
+        waitForText("Pushups")
+        rule.onNodeWithText("Pushups").performClick()
+        waitForText("Save")
+        rule.onNodeWithText("Save").assertIsNotEnabled()
+
+        // From now on only on tomorrow's weekday.
+        rule.onNodeWithContentDescription(ADVANCED_OPTIONS).performClick()
+        waitForCrumbs("Home", "Menu", "Edit Habit", "Edit", "Advanced")
+        rule.onNodeWithText("Every day").assertIsDisplayed()
+        rule.onNodeWithText("A change of days counts from today on.", substring = true)
+            .performScrollTo().assertIsDisplayed()
+        DayOfWeek.entries.filter { it != tomorrow }.forEach {
+            rule.onNodeWithContentDescription(dayName(it)).performClick()
+        }
+        // The edit survives a rotation on this page.
+        rule.activityRule.scenario.recreate()
+        waitForCrumbs("Home", "Menu", "Edit Habit", "Edit", "Advanced")
+        rule.onNodeWithContentDescription(dayName(tomorrow)).assertIsOn()
+        rule.onNodeWithContentDescription(dayName(today.dayOfWeek)).assertIsOff()
+
+        // Back to the editor: no "Discard changes?" — it hasn't left the editor.
+        rule.onNodeWithContentDescription("Back").performClick()
+        waitForCrumbs("Home", "Menu", "Edit Habit", "Edit")
+        rule.onNodeWithText("Discard changes?").assertDoesNotExist()
+        rule.onNodeWithText(tomorrow.getDisplayName(TextStyle.SHORT, Locale.getDefault())).assertIsDisplayed()
+        rule.onNodeWithText("Save").assertIsEnabled().performClick()
+        waitFor { runBlocking { db.habitDao().getById(id)!!.schedule } == Schedule.Weekly(setOf(tomorrow)) }
+        assertEquals(
+            listOf(PastSchedule(today.minusDays(1), Schedule.EveryDay)),
+            runBlocking { db.habitDao().getById(id)!!.pastSchedules },
+        )
+
+        // Not due today any more: it leaves Home at once.
+        rule.onNodeWithContentDescription("Back").performClick()
+        rule.onNodeWithContentDescription("Back").performClick()
+        waitForText("No habits for today.\nAdd one from the menu.")
+
+        // Its statistics are as they were: the six days before still count.
+        openFromMenu("STATISTICS")
+        waitForText("Pushups")
+        rule.onNodeWithText("Pushups").performClick()
+        waitForCrumbs("Home", "Menu", "Statistics", "Stats")
+        rule.onNodeWithText("Pushups").performClick() // the strip
+        waitForText("Days done")
+        rule.onNodeWithText("6/6").assertIsDisplayed()
+        rule.onAllNodesWithText("6 days").assertCountEquals(2)
+    }
+
+    @Test
+    fun editHabit_daysOfTheMonth_leavingTheEditorStillAsksFirst() {
+        val (id) = insert(habit("Rent"))
+        openFromMenu("EDIT HABIT")
+        waitForText("Rent")
+        rule.onNodeWithText("Rent").performClick()
+        waitForText("Save")
+        rule.onNodeWithContentDescription(ADVANCED_OPTIONS).performClick()
+        waitForCrumbs("Home", "Menu", "Edit Habit", "Edit", "Advanced")
+        rule.onNodeWithText(DAYS_OF_THE_MONTH).performClick()
+        val dayOfMonth = today.dayOfMonth
+        rule.onNodeWithContentDescription(ordinal(dayOfMonth)).performScrollTo().performClick()
+        Espresso.pressBack()
+        waitForCrumbs("Home", "Menu", "Edit Habit", "Edit")
+        rule.onNodeWithText("Monthly: ${ordinal(dayOfMonth)}").assertIsDisplayed()
+
+        // Leaving the editor itself asks, as for any change.
+        Espresso.pressBack()
+        waitForText("Discard changes?")
+        rule.onNodeWithText("Keep editing").performClick()
+        rule.onNodeWithText("Save").performClick()
+        waitFor { runBlocking { db.habitDao().getById(id)!!.monthDays } == setOf(dayOfMonth) }
+
+        // Due today by the day of the month: still on Home.
+        rule.onNodeWithContentDescription("Back").performClick()
+        rule.onNodeWithContentDescription("Back").performClick()
+        waitForText("Rent")
     }
 
     // ---- Statistics ------------------------------------------------------------------------

@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 
 /**
  * Edit Habit's list and saving. Holds no editor state: the edits live in the screen, saved with
@@ -45,13 +46,24 @@ class EditHabitViewModel(
     suspend fun load(habitId: Long): Habit? =
         habitDao.getById(habitId)?.takeIf { it.deletedOn == null }
 
+    /** Whether it is ticked on [day] — then a change of its days counts from the day after. */
+    suspend fun isDoneOn(habitId: Long, day: LocalDate): Boolean = habitDao.isDoneOn(habitId, day)
+
     /** Save's submissions; the editor watches it to leave once the change is stored. */
     val submissions = SubmissionTracker()
 
-    fun save(token: String, original: Habit, edits: HabitEdits) {
+    /**
+     * Stores [edits]; a change of days counts from [today] on (see HabitDao.changeSchedule), so
+     * the habit's past statistics stay as they were.
+     */
+    fun save(token: String, original: Habit, edits: HabitEdits, today: LocalDate) {
         val updated = edits.applyTo(original)
         viewModelScope.launch {
-            habitDao.update(updated)
+            if (edits.changesSchedule(original)) {
+                habitDao.updateWithSchedule(updated, edits.schedule, today)
+            } else {
+                habitDao.update(updated)
+            }
             submissions.complete(token)
         }
     }

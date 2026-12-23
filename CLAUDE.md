@@ -69,11 +69,12 @@ Windows / PowerShell (primary shell here):
 Instrumented tests (`connectedDebugAndroidTest`) need a running emulator or device; don't assume one
 is attached. They are:
 - `HabitDatabaseTest` — DAO queries against an in-memory database.
-- `MigrationTest` — builds v1 – v5 database files (SQL copied from `1.json` – `5.json`) and
+- `MigrationTest` — builds v1 – v6 database files (SQL copied from `1.json` – `6.json`) and
   opens them through the app's real migrations, checking every habit, tick, category and setting
   survives, Home's order stays put, every old tick stays a full one, every habit starts in no
-  category, and (v6) every habit and category gets its own random uuid with nothing marked
-  unsynced. Extend it with each new schema version.
+  category, (v6) every habit and category gets its own random uuid with nothing marked
+  unsynced, and (v7) every habit keeps its weekdays, with no days of the month and no earlier
+  schedules, and what was waiting to sync still is. Extend it with each new schema version.
 - `CloudSyncTest` — the sync engine (`sync/CloudSync`) against an in-memory database and a fake
   cloud that follows Neon's rules (upsert, server-stamped `updated_at`, delete wins): sign-in
   sends everything and brings the account's down, changes both ways, unticks, deletions,
@@ -83,7 +84,8 @@ is attached. They are:
   wipes before every test** (after signing the app out of the cloud, so it never syncs): Home ticking/order, minimal completion (hold → menu, dash,
   4-a-month limit, old habits without a minimal version), categories (create / edit / delete,
   unique names, the hold-menu heading, the Category field, a category's stats), navigation, Add (validation, capitalisation,
-  double tap), Remove (keep / delete stats), Edit (save, discard, double tap), Statistics (sections,
+  double tap, weekdays, days of the month), Remove (keep / delete stats), Edit (save, discard, double tap, changing
+  its days — Home follows, past stats stay, no "Discard changes?" coming back from Advanced), Statistics (sections,
   numbers), Habit Order (move by drag and by accessibility action, save, discard), Settings
   (theme, clear deleted stats, the cloud sign-in dialog — never actually signing in), Timer (keypad, pause/resume, ringing, opening
   from its notification), and state surviving rotation. Emulator only.
@@ -131,7 +133,9 @@ Add a flow test here when adding or changing a user-facing flow.
   (Neon, below) is the only way habit data leaves the phone, and only once signed in.
 - **Editing a habit must never change its statistics.** Edit only rewrites name, description,
   colour and icon via `HabitDao.update` (an in-place SQL UPDATE); id, start date, creation time
-  and completions stay put. Never save habits with `OnConflictStrategy.REPLACE` — SQLite does it
+  and completions stay put. A change of days (`HabitDao.changeSchedule`, or `updateWithSchedule`
+  with the rest) counts from today — tomorrow if ticked today — and moves the old schedule into
+  `pastSchedules` up to the day before, so every earlier day keeps the days it had. Never save habits with `OnConflictStrategy.REPLACE` — SQLite does it
   as delete + insert, and the delete cascades through `completions`. Pinned by
   `HabitDatabaseTest.editingAHabit_keepsItsHistoryAndScheduleIntact` and
   `AppFlowsTest.editingAHabit_leavesItsStatisticsExactlyAsTheyWere`.
@@ -148,9 +152,14 @@ Add a flow test here when adding or changing a user-facing flow.
 All eight phases of `docs/PLAN.md` are done: every screen in `docs/SPEC.md` is built and on the phone. Single Gradle module `:app`, package `com.reevan.reevzhabitz`.
 Target device is a **Nothing Phone (2a) on Android 15 (API 35)**, adb serial `00050146M001006`; `minSdk 26` / `targetSdk 37`.
 
-- `data/` — Room schema v6: `habits` (soft delete via `deletedOn`; `days` = the weekdays it is
+- `data/` — Room schema v7: `habits` (soft delete via `deletedOn`; `days` = the weekdays it is
   due on, a 7-bit mask via `data/Weekdays`, Monday = 1 … Sunday = 64, default 127 = every day;
-  `homePosition` = its place on Home, from Habit Order; `minimalDescription` = its minimal
+  v7's `monthDays` = the days of the month instead (mask, the 1st = 1 … the 31st = 2^30; empty =
+  by weekdays — one or the other, and `days` is every day while it has them) and
+  `pastSchedules` = its earlier schedules with the day each ended (text, `data/Schedule`'s
+  `PastSchedule.encode`, the same in the cloud); `data/Schedule` (`Schedule`, `HabitSchedule`,
+  `Habit.isDueOn`) is the one place that says whether a habit is due on a day, pinned by
+  `ScheduleTest`; `homePosition` = its place on Home, from Habit Order; `minimalDescription` = its minimal
   version, "" on habits from before v4; `categoryId` = its category, null for none),
   `categories` (name, colour key, icon key; **no foreign key** from `habits.categoryId` on
   purpose — adding one would make Room rebuild `habits`, which `completions` cascades from —
@@ -200,21 +209,24 @@ Target device is a **Nothing Phone (2a) on Android 15 (API 35)**, adb serial `00
   `rememberTextFieldState`), not the ViewModel: ViewModels are activity-scoped under the
   hand-rolled back stack, so per-visit state kept in one would reappear on the next visit.
   `AddHabitViewModel` only inserts. Create pops back to Menu.
-- Add Habit's **Advanced options** (`ui/addhabit/AdvancedOptions`): the tune icon at the bottom
-  left of the form's bar opens `Destination.AddHabitOptions` (crumb "Advanced") — the place for
-  per-habit settings most habits never need. Today it holds the weekdays (seven day circles in the
-  phone's week order, `ui/common/firstDayOfWeek`; at least one needed). Once picked, the days
-  show beside the icon. The shell renders AddHabit and AddHabitOptions from **one** `when`
-  branch, so the form's saved state (and scroll) lives on while the options page shows; keep
-  them in one branch. Days are set at creation only — Edit can't change them, so stats never
-  shift.
+- **Advanced options** (`ui/habitform/AdvancedOptions`, shared by Add and Edit): the tune icon at
+  the bottom left of the form's bar opens `Destination.AddHabitOptions` / `EditHabitOptions(id)`
+  (crumb "Advanced") — the place for per-habit settings most habits never need. Today it holds
+  the days: a Days of the week / Days of the month toggle (`ScheduleChoice` keeps both pickers'
+  days), seven day circles in the phone's week order (`ui/common/firstDayOfWeek`) or 1 – 31; at
+  least one needed. Once picked, the days show beside the icon. The shell renders each form and
+  its options page from **one** `when` branch, so the form's saved state (and scroll) lives on
+  while the options page shows; keep them in one branch. In Edit, `InterceptLeaving`'s
+  `letsThrough` lets the options page go back to its editor without "Discard changes?", and the
+  page's footnote (`scheduleChangeNote`) says from when a change counts.
 - `ui/habitform/` — form pieces shared with Phase 6's editor: `HabitNameField`, description field,
   `HabitColorPicker`, `HabitIconPicker`, and `HabitDraft` (validation + `toHabit`).
 - **Habit name capitalisation is display-only** (`OutputTransformation`); `HabitDraft.toHabit`
   applies `capitalizeWords` when saving. Don't move it back into onValueChange or an
   InputTransformation — rewriting text the keyboard is composing desyncs it.
-- `ui/home/` — Home: today's habits via `HabitDao.observeDueOn(today)` (active, started, due on
-  today's weekday, with a `done` flag for that day), ordered by `orderForHome` (to-do first, done
+- `ui/home/` — Home: today's habits via `HabitDao.observeDueOn(today)` (active, started, due today
+  by the schedule in force today — filtered in Kotlin with `Habit.isDueOn`, not in SQL — with a
+  `done` flag for that day), ordered by `orderForHome` (to-do first, done
   last, each group in Habit Order's order, `ui/common/HomePositionOrder`). There is no sort button
   any more. Only the checkbox ticks; unticking asks first. A ticked habit is struck through and its
   edge, name and checkbox fade to the theme's `HabitzTheme.colors.doneHabit` grey (contrast pinned
@@ -285,8 +297,10 @@ Target device is a **Nothing Phone (2a) on Android 15 (API 35)**, adb serial `00
   every soft-deleted habit and its completions after a counted warning. This and Remove without
   stats are the only user-data deletes in the app.
 - `ui/edithabit/` — Edit Habit: list (active incl. not started, the lists' sort, via the shared
-  `ui/common/activeHabitsInListOrder`) → editor for name/description/minimal version/category/colour/icon only. Save is
-  enabled only for a real, complete change (`HabitEdits.changes`, normalised like Add). Back with
+  `ui/common/activeHabitsInListOrder`) → editor for name/description/minimal version/category/colour/icon, and the
+  days on its Advanced options page. Save is enabled only for a real, complete change
+  (`HabitEdits.changes`, normalised like Add); a change of days saves through
+  `HabitDao.updateWithSchedule`, in one transaction. Back with
   changes asks "Discard changes?". The editor is `key`ed by habit id in the shell.
 - **One-shot actions (Create, Save, Remove) use `ui/common/Submission`.** The ViewModel owns a
   `SubmissionTracker` and marks a token done when its write finishes; the screen holds the token
@@ -310,9 +324,10 @@ Target device is a **Nothing Phone (2a) on Android 15 (API 35)**, adb serial `00
 - `ui/statistics/` — Statistics list (started active habits, then a "Deleted" section) → one
   habit's screen: a collapsible strip (name; X/Y, current and longest streak) over a month calendar.
   **All rules live in the pure `HabitHistory`** (day colours, numbers, paging range) and are pinned
-  by `HabitHistoryTest` — change rules there, not in the UI. In short: due on its weekdays from
-  Start From (other weekdays grey, `NOT_SCHEDULED`, counting for nothing and never breaking a
-  streak); a day done minimally is `MINIMAL` (a hollow green ring), adds to the streak but not to
+  by `HabitHistoryTest` — change rules there, not in the UI. In short: due from Start From on the
+  days of the schedule in force on each day (`HabitSchedule`; other days grey, `NOT_SCHEDULED`,
+  counting for nothing and never breaking a streak; a month without a habit's day of the month
+  skips it); a day done minimally is `MINIMAL` (a hollow green ring), adds to the streak but not to
   X in X/Y (counted on its own as "Done minimally"); earlier due days red but uncounted; today/deletion day count only once ticked (streak survives
   an unticked today); after deletion grey. Opens on the current month (deletion month if deleted);
   pages from the creation month. Day numbers pick black/white by best contrast.
@@ -370,7 +385,9 @@ order Home showed) went onto the phone on 2026-11-10, v4 (`habits.minimalDescrip
 `completions.minimal`) on 2026-12-07, and v5 (`categories`, `habits.categoryId`) on 2026-12-12;
 all are frozen the same way. v6 (cloud: `uuid`, `dirty`, `erased_*`; the hand-written
 `MIGRATION_5_6`, additive — no table is rebuilt) went onto the phone on 2026-12-14 (every
-habit, tick, category and setting checked identical afterwards) and is frozen too.
+habit, tick, category and setting checked identical afterwards) and is frozen too. v7
+(`habits.monthDays`, `habits.pastSchedules`; `AutoMigration(6, 7)`, two columns with defaults)
+is built and tested on the emulator; **it is not on the phone yet** until the next install.
 Before any `connectedAndroidTest` on the phone, back up its database (see Data guidelines) — the
 test run uninstalls the app and deletes it. Run instrumented tests on the emulator only: **when
 the phone is plugged in, set `ANDROID_SERIAL=emulator-5554` first**, or Gradle runs them on every
@@ -406,7 +423,9 @@ locksettings set-pin 1234` — and `locksettings clear --old 1234` after: the de
   habit + day), `user_id` default `auth.user_id()`, `updated_at` set by a trigger
   (`private.habitz_touch`, the server's clock), RLS `<table>_own`, `authenticated` may
   SELECT/INSERT/UPDATE (no DELETE — removals are `deleted = true`), nothing for `anonymous`.
-  `habits.category_id` has no foreign key, as on the phone. Change the schema here and in
+  `habits.category_id` has no foreign key, as on the phone. `habits.month_days` /
+  `past_schedules` (v7, added 2026-12-23) hold the days of the month and the earlier schedules,
+  in the phone's own encoding. Change the schema here and in
   `sync/CloudTables.kt` together, then `neon data-api refresh-schema`. Run SQL without printing
   credentials: read `DATABASE_URL_UNPOOLED` from `.env.local` inside a script (e.g. Node with
   `pg`); `psql` isn't installed.
