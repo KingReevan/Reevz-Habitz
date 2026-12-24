@@ -7,12 +7,15 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.reevan.reevzhabitz.data.AppSettingsDao
+import com.reevan.reevzhabitz.data.Category
+import com.reevan.reevzhabitz.data.CategoryDao
 import com.reevan.reevzhabitz.data.Habit
 import com.reevan.reevzhabitz.data.HabitDao
 import com.reevan.reevzhabitz.data.HabitDatabase
 import com.reevan.reevzhabitz.ui.common.SubmissionTracker
 import com.reevan.reevzhabitz.ui.common.activeHabitsInListOrder
 import com.reevan.reevzhabitz.util.TodayClock
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
@@ -27,12 +30,18 @@ import java.time.LocalDate
 class RemoveHabitViewModel(
     private val habitDao: HabitDao,
     settingsDao: AppSettingsDao,
+    categoryDao: CategoryDao,
     private val today: StateFlow<LocalDate>,
 ) : ViewModel() {
 
     /** Null until the first read completes. */
     val habits: StateFlow<List<Habit>?> =
         activeHabitsInListOrder(habitDao, settingsDao)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), null)
+
+    /** Every category by id, for the habits' colours. Null until loaded. */
+    val categories: StateFlow<Map<Long, Category>?> =
+        categoryDao.observeAll().map { all -> all.associateBy { it.id } }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), null)
 
     /** Remove's submissions; the screen watches it to leave once the habits are gone. */
@@ -57,6 +66,7 @@ class RemoveHabitViewModel(
                 RemoveHabitViewModel(
                     habitDao = db.habitDao(),
                     settingsDao = db.appSettingsDao(),
+                    categoryDao = db.categoryDao(),
                     today = TodayClock.instance.today,
                 )
             }

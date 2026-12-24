@@ -21,6 +21,7 @@ class HabitEditsTest {
         startDate = LocalDate.of(2026, 10, 4),
         createdAt = 1234,
         minimalDescription = "Two glasses.",
+        categoryId = 3,
     )
     private val unchanged = HabitEdits.from(original)
 
@@ -35,21 +36,29 @@ class HabitEditsTest {
         assertTrue(unchanged.copy(name = "Drink More Water").changes(original))
         assertTrue(unchanged.copy(description = "Ten glasses.").changes(original))
         assertTrue(unchanged.copy(minimalDescription = "One glass.").changes(original))
-        assertTrue(unchanged.copy(colorKey = "teal").changes(original))
         assertTrue(unchanged.copy(iconKey = "coffee").changes(original))
-        assertTrue(unchanged.copy(categoryId = 3).changes(original))
+        assertTrue(unchanged.copy(categoryId = 5).changes(original))
     }
 
     @Test
-    fun category_movesAndClears_andIsKeptWhenUntouched() {
-        val inCardio = original.copy(categoryId = 3)
-        assertEquals(3L, HabitEdits.from(inCardio).applyTo(inCardio).categoryId)
-        assertEquals(5L, HabitEdits.from(inCardio).copy(categoryId = 5).applyTo(inCardio).categoryId)
-        // No category is a valid choice, and saving it takes the habit out of its category.
-        val cleared = HabitEdits.from(inCardio).copy(categoryId = null)
-        assertTrue(cleared.isComplete)
-        assertTrue(cleared.changes(inCardio))
-        assertEquals(null, cleared.applyTo(inCardio).categoryId)
+    fun category_moves_isKeptWhenUntouched_andIsRequired() {
+        assertEquals(3L, unchanged.applyTo(original).categoryId)
+        val moved = unchanged.copy(categoryId = 5).applyTo(original)
+        assertEquals(5L, moved.categoryId)
+        // Its own colour stays: it is shown in its category's (data/Category.shownColorKey).
+        assertEquals("sky", moved.colorKey)
+        // Every habit is in a category: none is not a choice.
+        assertFalse(unchanged.copy(categoryId = null).isComplete)
+    }
+
+    @Test
+    fun aHabitWithNoCategory_needsOneToSave() {
+        // From before every habit had one, or its category was deleted.
+        val old = original.copy(categoryId = null)
+        val renamed = HabitEdits.from(old).copy(name = "Drink More Water")
+        assertTrue(renamed.changes(old))
+        assertFalse(renamed.isComplete)
+        assertTrue(renamed.copy(categoryId = 3).isComplete)
     }
 
     @Test
@@ -66,7 +75,6 @@ class HabitEditsTest {
             name = " go for a run ",
             description = " Before work. ",
             minimalDescription = " Round the block. ",
-            colorKey = "coral",
             iconKey = "run",
             categoryId = 9,
             schedule = Schedule.Weekly(setOf(DayOfWeek.MONDAY)),
@@ -75,11 +83,11 @@ class HabitEditsTest {
         assertEquals("Go For A Run", edited.name)
         assertEquals("Before work.", edited.description)
         assertEquals("Round the block.", edited.minimalDescription)
-        assertEquals("coral", edited.colorKey)
         assertEquals("run", edited.iconKey)
         assertEquals(9L, edited.categoryId)
-        // Not here: identity and creation time carry over untouched, and so does the schedule —
-        // a new one is written on its own, from today on (HabitDao.changeSchedule).
+        // Not here: identity, creation time and its own colour carry over untouched, and so does
+        // the schedule — a new one is written on its own, from today on (HabitDao.changeSchedule).
+        assertEquals(original.colorKey, edited.colorKey)
         assertEquals(original.id, edited.id)
         assertEquals(original.days, edited.days)
         assertEquals(original.pastSchedules, edited.pastSchedules)
@@ -88,11 +96,12 @@ class HabitEditsTest {
     }
 
     @Test
-    fun complete_needsNameAndBothDescriptions() {
+    fun complete_needsNameBothDescriptionsAndACategory() {
         assertTrue(unchanged.isComplete)
         assertFalse(unchanged.copy(name = " ").isComplete)
         assertFalse(unchanged.copy(description = "").isComplete)
         assertFalse(unchanged.copy(minimalDescription = " ").isComplete)
+        assertFalse(unchanged.copy(categoryId = null).isComplete)
     }
 
     @Test
@@ -113,9 +122,9 @@ class HabitEditsTest {
     @Test
     fun aHabitFromBeforeMinimalCompletion_needsAMinimalVersionToSave() {
         val old = original.copy(minimalDescription = "")
-        val recoloured = HabitEdits.from(old).copy(colorKey = "teal")
-        assertTrue(recoloured.changes(old))
-        assertFalse(recoloured.isComplete)
-        assertTrue(recoloured.copy(minimalDescription = "One glass.").isComplete)
+        val renamed = HabitEdits.from(old).copy(name = "Drink More Water")
+        assertTrue(renamed.changes(old))
+        assertFalse(renamed.isComplete)
+        assertTrue(renamed.copy(minimalDescription = "One glass.").isComplete)
     }
 }

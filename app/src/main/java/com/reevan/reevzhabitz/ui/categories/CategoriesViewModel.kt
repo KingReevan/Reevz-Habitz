@@ -68,14 +68,16 @@ class CategoriesViewModel(
         }
     }
 
-    fun save(token: String, id: Long, draft: CategoryDraft) {
+    /** Saves [draft] over category [id], whose active habits were [originalHabits]. */
+    fun save(token: String, id: Long, draft: CategoryDraft, originalHabits: Set<Long>) {
         val category = draft.toCategory(id)
         viewModelScope.launch {
-            categoryDao.save(category, draft.habitIds.toList())
+            categoryDao.save(category, draft.habitIds.toList(), draft.movesOut(originalHabits))
             submissions.complete(token)
         }
     }
 
+    /** Deletes category [id] — if it is still empty (CategoryDao.delete). */
     fun delete(token: String, id: Long) {
         viewModelScope.launch {
             categoryDao.delete(id)

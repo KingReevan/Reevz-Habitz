@@ -45,7 +45,7 @@ import com.reevan.reevzhabitz.util.toDatePickerMillis
 import java.time.LocalDate
 
 /**
- * Add Habit: name, description, minimal version, start date, category (optional), colour and icon,
+ * Add Habit: name, description, minimal version, start date, category (its colour) and icon,
  * then Create — which saves the habit and returns to the Menu via [onCreated].
  *
  * The icon at the bottom left opens its Advanced options page ([onOpenOptions]; the days the
@@ -65,7 +65,6 @@ fun AddHabitScreen(
     val name = rememberTextFieldState()
     var description by rememberSaveable { mutableStateOf("") }
     var minimalDescription by rememberSaveable { mutableStateOf("") }
-    var colorKey by rememberSaveable { mutableStateOf<String?>(null) }
     var iconKey by rememberSaveable { mutableStateOf<String?>(null) }
     var categoryId by rememberSaveable { mutableStateOf<Long?>(null) }
     val categories by viewModel.categories.collectAsStateWithLifecycle()
@@ -85,11 +84,11 @@ fun AddHabitScreen(
         name = name.text.toString(),
         description = description,
         minimalDescription = minimalDescription,
-        colorKey = colorKey,
         iconKey = iconKey,
         startDate = startDateFor(pickedStartEpochDay, today),
         schedule = scheduleChoice.schedule,
-        categoryId = categoryId,
+        // As it is now: a new colour shows at once, and one deleted meanwhile counts as unpicked.
+        category = categories.firstOrNull { it.id == categoryId },
     )
     if (showingOptions) {
         AdvancedOptionsPage(
@@ -113,8 +112,6 @@ fun AddHabitScreen(
             onDescriptionChange = { description = it },
             minimalDescription = minimalDescription,
             onMinimalDescriptionChange = { minimalDescription = it },
-            colorKey = colorKey,
-            onColorChange = { colorKey = it },
             iconKey = iconKey,
             onIconChange = { iconKey = it },
             categories = categories,

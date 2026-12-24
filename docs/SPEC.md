@@ -29,6 +29,8 @@ Below the header, all the habits will be displayed as a stack of horizontal card
 
 After the left edge, the name of the task is displayed. It will have the same font color as the color of the left edge.
 
+> **Changed 2026-12-24:** a habit's colour is its **category's** (see Menu Screen → Categories), so the colours show which habits belong together. The icon is still the habit's own.
+
 On the right side of each card, there will be a checkbox. When user clicks on it, it means that the habit has been completed for today. The habits displayed on the Home screen are only habits that have to performed for TODAY (the current day shown on the header). 
 
 When user clicks on the checkbox of a habit card, then that tick mark will appear on the checkbox and the habit name will appear crossed out. Then that card will appear at the bottom of all the habits.
@@ -125,6 +127,14 @@ I want each habit to come under a category, for example 15 push-ups → Muscle B
 - A habit's category can also be picked in Add Habit and Edit Habit (an optional 'Category' field).
 - In Statistics, each category with any history has its own page (see Statistics).
 
+> **Changed 2026-12-24 — habits take their category's colour.** Every habit is now in **exactly one** category, and is shown in that category's colour everywhere (Home, the lists, Statistics); a habit no longer has a colour of its own to pick.
+>
+> - **One colour per category:** no two categories share a colour (in the colour grid, colours other categories use are greyed out), so a colour always tells the category. A category's colour and icon can still be changed on its page; changing the colour recolours its habits.
+> - **Unticking** one of a category's own habits on its page asks which other category it moves to (with no other category, it says to make one first). Ticking a habit from another category still moves it here.
+> - **Delete** works only on an empty category: with habits still in it, it says to move them to another category first. Removed habits (stats kept) left in it keep its colour.
+> - In Add Habit and Edit Habit, **Category** is required (see those screens).
+> - Habits from before this change that have no category (removed ones, or one whose category was deleted on a device not yet updated) show the colour they had; an active one's next edit asks for a category.
+
 ---
 ## Add Habit Screen
 
@@ -140,6 +150,8 @@ The screen will look like a form with just Five inputs to be taken from the user
 > **Added 2026-12-07:** a sixth input, **Minimal version**, right under Description: what the minimal completion of the habit is (e.g. '2 pages' for 'Read 10 pages'; see Home → Minimal completion). It is required, like every other input.
 
 > **Added 2026-12-12:** a **Category** field (a drop-down of the categories, or 'No category'), above Colour. It is the one optional input. With no categories yet it is greyed out and says to make them in Menu → Categories.
+
+> **Changed 2026-12-24:** **no Color input** — the habit takes its category's colour. **Category** is required (no 'No category'); it says "The habit takes its colour.", and the icons preview on that colour once one is picked. With no categories yet it is greyed out and says to make one in Menu → Categories first, and the habit can't be created.
 
 At the bottom right of this screen will be a button labelled 'Create.' When it is clicked, the habit will get created and will be shown in the Home screen on the 'Start From' date (It is like scheduling). After clicking on the 'Create' button, the user will be redirected to the Menu screen. If they want to create another habit, they must click on the `Add Habit` button and repeat the process.
 
@@ -179,6 +191,8 @@ After user clicks on the `Edit Habit` button in the Menu they will be taken to t
 > **Added 2026-12-07:** the **Minimal version** (see Home → Minimal completion) can be edited here too. It is required: habits created before minimal completion existed have none, and their first edit asks for one. Until they have one, their Home menu says to add it here.
 
 > **Added 2026-12-12:** the habit's **Category** can be changed here too (or set to 'No category'). Its history goes with it: a category's statistics always cover the habits in it now, with their whole history.
+
+> **Changed 2026-12-24:** **no Color** here either: moving a habit to another category gives it that category's colour. **Category** is required, as in Add Habit: there is no 'No category', and a habit without one needs one picked before it can be saved.
 
 There will be a 'Save' button on the bottom right. When user clicks it, they will be taken back to the Edit habit screen where all the habits are listed (they can edit another habit if they want).  
 

@@ -7,6 +7,7 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasNoClickAction
@@ -61,6 +62,7 @@ import com.reevan.reevzhabitz.timer.TimerState
 import com.reevan.reevzhabitz.timer.formatTimer
 import com.reevan.reevzhabitz.timer.preset
 import com.reevan.reevzhabitz.ui.habitform.ADVANCED_OPTIONS
+import com.reevan.reevzhabitz.ui.habitform.CATEGORY
 import com.reevan.reevzhabitz.util.ordinal
 import com.reevan.reevzhabitz.data.schedule
 import com.reevan.reevzhabitz.data.Schedule
@@ -72,7 +74,6 @@ import com.reevan.reevzhabitz.ui.statistics.CATEGORY_STATS
 import com.reevan.reevzhabitz.ui.statistics.HABIT_STATS
 import com.reevan.reevzhabitz.ui.categories.NEW_CATEGORY
 import com.reevan.reevzhabitz.ui.habitform.MINIMAL_VERSION
-import com.reevan.reevzhabitz.ui.habitform.NO_CATEGORY
 import com.reevan.reevzhabitz.ui.home.MINIMAL_COMPLETION
 import com.reevan.reevzhabitz.ui.habitorder.MOVE_DOWN
 import com.reevan.reevzhabitz.ui.habitorder.MOVE_UP
@@ -80,6 +81,7 @@ import com.reevan.reevzhabitz.ui.common.BREADCRUMBS_TAG
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -246,6 +248,19 @@ class AppFlowsTest {
     }
 
     private fun categoryOf(id: Long): Long? = runBlocking { db.habitDao().getById(id)!!.categoryId }
+
+    /** Inserts [habits], all in one category ("General", made here), as every habit now is. */
+    private fun insertInCategory(vararg habits: Habit): List<Long> {
+        val ids = insert(*habits)
+        category("General", *ids.toLongArray())
+        return ids
+    }
+
+    /** Picks [name] in the habit form's Category field. */
+    private fun pickCategory(name: String) {
+        rule.onNodeWithText(CATEGORY).performScrollTo().performClick()
+        rule.onNode(hasText(name) and hasAnyAncestor(isPopup())).performClick()
+    }
 
     private fun storedCategory(name: String): Category? = runBlocking {
         db.categoryDao().observeAll().first().firstOrNull { it.name == name }
@@ -485,7 +500,7 @@ class AppFlowsTest {
 
     @Test
     fun aHabitFromBeforeMinimalCompletion_saysToAddOne_andEditAsksForIt() {
-        val (id) = insert(habit("Old Habit", minimal = ""))
+        val (id) = insertInCategory(habit("Old Habit", minimal = ""))
         waitForText("Old Habit")
         hold("Old Habit")
         waitForText("Add a minimal version in Edit Habit first")
@@ -497,12 +512,12 @@ class AppFlowsTest {
         waitForText("Old Habit")
         rule.onNodeWithText("Old Habit").performClick()
         waitForText("Save")
-        rule.onNodeWithContentDescription("Green").performScrollTo().performClick()
+        rule.onNodeWithContentDescription("Coffee").performScrollTo().performClick()
         rule.onNodeWithText("Save").assertIsNotEnabled()
         rule.onNodeWithText(MINIMAL_VERSION).performScrollTo().performTextInput("Just start it.")
         rule.onNodeWithText("Save").assertIsEnabled().performClick()
         waitFor { runBlocking { db.habitDao().getById(id)!!.minimalDescription } == "Just start it." }
-        assertEquals("green", runBlocking { db.habitDao().getById(id)!!.colorKey })
+        assertEquals("coffee", runBlocking { db.habitDao().getById(id)!!.iconKey })
     }
 
     @Test
@@ -534,12 +549,13 @@ class AppFlowsTest {
     // ---- Categories ------------------------------------------------------------------------
 
     @Test
-    fun categories_createWithHabits_thenEditAndDelete_leavingTheHabitsAlone() {
+    fun categories_createWithHabits_thenEdit_untickingAsksWhereTo_andOnlyAnEmptyOneDeletes() {
         val (jog, swim, _) = insert(habit("Jog"), habit("Laps"), habit("Read Daily"))
         runBlocking { db.completionDao().markDone(Completion(jog, today)) }
+        val pool = category("Pool", color = "teal")
         openFromMenu("CATEGORIES")
         waitForCrumbs("Home", "Menu", "Categories")
-        waitForEmptyCategories()
+        waitForText("Pool")
 
         rule.onNodeWithText(NEW_CATEGORY).performClick()
         waitForCrumbs("Home", "Menu", "Categories", "New")
@@ -548,6 +564,8 @@ class AppFlowsTest {
         // The habits come before the tall colour and icon grids.
         assertTrue(top(CATEGORY_NAME) < top("Habits"))
         assertTrue(top("Habits") < top("Colour"))
+        // Pool's colour can't be picked: the colour tells the category.
+        rule.onNodeWithContentDescription("Teal, used by Pool").performScrollTo().assertIsNotEnabled()
 
         rule.onNodeWithText(CATEGORY_NAME).performTextInput("cardio")
         rule.onNodeWithContentDescription("Jog").performScrollTo().performClick()
@@ -579,29 +597,49 @@ class AppFlowsTest {
         waitForCrumbs("Home", "Menu", "Categories")
         assertEquals("coral", storedCategory("Cardio")!!.colorKey)
 
-        // Take Laps out and save.
+        // Unticking Laps asks where it goes: Cancel keeps it here, Pool takes it.
         rule.onNodeWithText("Cardio").performClick()
         waitForText("Save")
         rule.onNodeWithContentDescription("Laps").performScrollTo().performClick()
+        waitForText("Move “Laps” to…")
+        rule.onNodeWithText("Cancel").performClick()
+        rule.onNodeWithText("Save").assertIsNotEnabled()
+        rule.onNodeWithContentDescription("Laps").performScrollTo().performClick()
+        waitForText("Move “Laps” to…")
+        rule.onNode(hasText("Pool") and hasAnyAncestor(isDialog())).performClick()
+        rule.onNodeWithText("Moves to Pool").performScrollTo().assertIsDisplayed()
+
+        // Delete with Jog still in it: says to move it first, and deletes nothing.
+        rule.onNodeWithText("Delete").performClick()
+        waitForText("Move its habits first")
+        rule.onNodeWithText("OK").performClick()
+        assertNotNull(storedCategory("Cardio"))
+
         rule.onNodeWithText("Save").assertIsEnabled().performClick()
         waitForCrumbs("Home", "Menu", "Categories")
         waitForText("1 habit")
-        assertNull(categoryOf(swim))
+        assertEquals(pool, categoryOf(swim))
         assertEquals(cardio.id, categoryOf(jog))
 
-        // Delete: asks, says the habit stays, and leaves it and its tick untouched.
+        // Jog to Pool too; then, empty, it deletes, leaving Jog and its tick untouched.
         val ticks = completionCount()
+        rule.onNodeWithText("Cardio").performClick()
+        waitForText("Save")
+        rule.onNodeWithContentDescription("Jog").performScrollTo().performClick()
+        waitForText("Move “Jog” to…")
+        rule.onNode(hasText("Pool") and hasAnyAncestor(isDialog())).performClick()
+        rule.onNodeWithText("Save").performClick()
+        waitForCrumbs("Home", "Menu", "Categories")
+        waitFor { categoryOf(jog) == pool }
         rule.onNodeWithText("Cardio").performClick()
         waitForText("Save")
         rule.onNodeWithText("Delete").performClick()
         waitForText("Delete “Cardio”?")
-        rule.onNodeWithText("Its 1 habit stays, with no category, and keeps all its stats.")
-            .assertIsDisplayed()
+        rule.onNodeWithText("It has no habits in it.").assertIsDisplayed()
         rule.onNode(hasText("Delete") and hasAnyAncestor(isDialog())).performClick()
         waitForCrumbs("Home", "Menu", "Categories")
-        waitForEmptyCategories()
-        assertNull(storedCategory("Cardio"))
-        assertNull(categoryOf(jog))
+        waitFor { storedCategory("Cardio") == null }
+        assertEquals(pool, categoryOf(jog))
         assertEquals("Jog", stored("Jog")!!.name)
         assertEquals(ticks, completionCount())
         assertTrue(isDone(jog))
@@ -619,7 +657,9 @@ class AppFlowsTest {
         rule.onNodeWithText(CATEGORY_NAME).performTextInput(" CARDIO ")
         waitForText("There is already a category with this name.")
         rule.onNodeWithText("In Cardio").assertIsDisplayed()
-        rule.onNodeWithContentDescription("Coral").performScrollTo().performClick()
+        // Cardio's colour is taken too.
+        rule.onNodeWithContentDescription("Coral, used by Cardio").performScrollTo().assertIsNotEnabled()
+        rule.onNodeWithContentDescription("Sky").performScrollTo().performClick()
         rule.onNodeWithContentDescription("Heart").performScrollTo().performClick()
         rule.onNodeWithText("Create").assertIsNotEnabled()
 
@@ -661,43 +701,54 @@ class AppFlowsTest {
     }
 
     @Test
-    fun addAndEditHabit_pickACategoryOrNone() {
-        // With no categories yet, the field says where to make them.
+    fun addAndEditHabit_needACategory_andTheHabitTakesItsColour() {
+        // With no categories yet, the field says to make one first, and Create can't be done.
         openFromMenu("ADD HABIT")
         waitForText("Create")
-        rule.onNodeWithText("No categories yet. Make them in Menu > Categories.").performScrollTo()
+        rule.onNodeWithText("No categories yet. Make one in Menu > Categories first.").performScrollTo()
             .assertIsDisplayed()
+        rule.onNodeWithText("Habit name").performTextInput("Brisk Walk")
+        rule.onNodeWithText("Description").performTextInput("Thirty minutes.")
+        rule.onNodeWithText(MINIMAL_VERSION).performTextInput("Ten minutes.")
+        rule.onNodeWithContentDescription("Walk").performScrollTo().performClick()
+        rule.onNodeWithText("Create").assertIsNotEnabled()
+        Espresso.closeSoftKeyboard()
         Espresso.pressBack()
         waitForText("ADD HABIT")
 
         val cardio = category("Cardio")
+        val mind = category("Mind", color = "sky")
         rule.onNodeWithText("ADD HABIT").performClick()
         waitForText("Create")
-        // Between the text fields and the tall pickers.
-        assertTrue(top("Start from") < top(NO_CATEGORY))
-        assertTrue(top(NO_CATEGORY) < top("Colour"))
+        // Between the text fields and the tall icon grid; no colour to pick.
+        assertTrue(top("Start from") < top(CATEGORY))
+        assertTrue(top(CATEGORY) < top("Icon"))
+        rule.onNodeWithText("Colour").assertDoesNotExist()
         rule.onNodeWithText("Habit name").performTextInput("Brisk Walk")
         rule.onNodeWithText("Description").performTextInput("Thirty minutes.")
         rule.onNodeWithText(MINIMAL_VERSION).performTextInput("Ten minutes.")
-        rule.onNodeWithText(NO_CATEGORY).performScrollTo().performClick()
-        waitForText("Cardio")
-        rule.onNodeWithText("Cardio").performClick()
-        rule.onNodeWithContentDescription("Sky").performScrollTo().performClick()
         rule.onNodeWithContentDescription("Walk").performScrollTo().performClick()
+        rule.onNodeWithText("Create").assertIsNotEnabled()
+        pickCategory("Cardio")
+        rule.onNodeWithText("The habit takes its colour.").assertIsDisplayed()
         rule.onNodeWithText("Create").assertIsEnabled().performClick()
         waitForText("ADD HABIT")
         assertEquals(cardio, stored("Brisk Walk")!!.categoryId)
+        assertEquals("coral", stored("Brisk Walk")!!.colorKey)
 
-        // Edit shows it, and can take it out again.
+        // Edit moves it; there's no "no category" to pick.
         rule.onNodeWithText("EDIT HABIT").performClick()
         waitForText("Brisk Walk")
         rule.onNodeWithText("Brisk Walk").performClick()
         waitForText("Save")
-        rule.onNodeWithText("Cardio").performScrollTo().performClick()
-        waitForText(NO_CATEGORY)
-        rule.onNodeWithText(NO_CATEGORY).performClick()
+        rule.onNodeWithText(CATEGORY).performScrollTo().performClick()
+        waitForText("Mind")
+        rule.onNodeWithText("No category").assertDoesNotExist()
+        rule.onNode(hasText("Mind") and hasAnyAncestor(isPopup())).performClick()
         rule.onNodeWithText("Save").assertIsEnabled().performClick()
-        waitFor { stored("Brisk Walk")!!.categoryId == null }
+        waitFor { stored("Brisk Walk")!!.categoryId == mind }
+        // Shown in Mind's colour from now on; its own colour is untouched.
+        assertEquals("coral", stored("Brisk Walk")!!.colorKey)
     }
 
     @Test
@@ -837,7 +888,7 @@ class AppFlowsTest {
 
     @Test
     fun breadcrumbs_fromAnEditorWithChanges_askThenGoWhereTapped() {
-        val (id) = insert(habit("Guarded", color = "coral"))
+        val (id) = insertInCategory(habit("Guarded"))
         openFromMenu("EDIT HABIT")
         waitForText("Guarded")
         rule.onNodeWithText("Guarded").performClick()
@@ -851,7 +902,7 @@ class AppFlowsTest {
         waitForText("Guarded")
         rule.onNodeWithText("Guarded").performClick()
         waitForText("Save")
-        rule.onNodeWithContentDescription("Green").performScrollTo().performClick()
+        rule.onNodeWithContentDescription("Coffee").performScrollTo().performClick()
 
         // Changed: asks first. Keep editing stays put with the change intact.
         crumb("Home").performClick()
@@ -866,17 +917,17 @@ class AppFlowsTest {
         rule.onNodeWithText("Discard").performClick()
         waitForCrumbs("Home", "Menu")
         rule.onNodeWithText("ADD HABIT").assertIsDisplayed()
-        assertEquals("coral", runBlocking { db.habitDao().getById(id)!!.colorKey })
+        assertEquals("run", runBlocking { db.habitDao().getById(id)!!.iconKey })
     }
 
     @Test
     fun breadcrumbs_discardDialogSurvivesRotationAndKeepsItsTarget() {
-        insert(habit("Rotated", color = "coral"))
+        insertInCategory(habit("Rotated"))
         openFromMenu("EDIT HABIT")
         waitForText("Rotated")
         rule.onNodeWithText("Rotated").performClick()
         waitForText("Save")
-        rule.onNodeWithContentDescription("Green").performScrollTo().performClick()
+        rule.onNodeWithContentDescription("Coffee").performScrollTo().performClick()
         crumb("Home").performClick()
         waitForText("Discard changes?")
 
@@ -891,17 +942,19 @@ class AppFlowsTest {
 
     @Test
     fun addHabit_everyFieldRequired_capitalises_andCreatesForTomorrow() {
+        category("Health", color = "sky")
         openFromMenu("ADD HABIT")
         waitForText("Create")
         val create = rule.onNodeWithText("Create")
         create.assertIsNotEnabled()
 
-        // The minimal version follows Description; Start From comes next, above the tall colour
-        // and icon pickers.
+        // The minimal version follows Description; Start From comes next, then the category,
+        // above the tall icon grid. No colour: the habit takes its category's.
         assertTrue(top("Description") < top(MINIMAL_VERSION))
         assertTrue(top(MINIMAL_VERSION) < top("Start from"))
-        assertTrue(top("Start from") < top("Colour"))
-        assertTrue(top("Colour") < top("Icon"))
+        assertTrue(top("Start from") < top(CATEGORY))
+        assertTrue(top(CATEGORY) < top("Icon"))
+        rule.onNodeWithText("Colour").assertDoesNotExist()
 
         rule.onNodeWithText("Habit name").performTextInput("drink water")
         create.assertIsNotEnabled()
@@ -909,7 +962,7 @@ class AppFlowsTest {
         create.assertIsNotEnabled()
         rule.onNodeWithText(MINIMAL_VERSION).performTextInput("Two glasses.")
         create.assertIsNotEnabled()
-        rule.onNodeWithContentDescription("Sky").performScrollTo().performClick()
+        pickCategory("Health")
         create.assertIsNotEnabled()
         rule.onNodeWithContentDescription("Water").performScrollTo().performClick()
         create.assertIsEnabled()
@@ -935,12 +988,13 @@ class AppFlowsTest {
 
     @Test
     fun addHabit_advancedOptions_picksTheDays_andTheFormKeepsEverythingTyped() {
+        category("Health", color = "sky")
         openFromMenu("ADD HABIT")
         waitForText("Create")
         rule.onNodeWithText("Habit name").performTextInput("gym day")
         rule.onNodeWithText("Description").performTextInput("Legs.")
         rule.onNodeWithText(MINIMAL_VERSION).performTextInput("Just squats.")
-        rule.onNodeWithContentDescription("Sky").performScrollTo().performClick()
+        pickCategory("Health")
         rule.onNodeWithContentDescription("Water").performScrollTo().performClick()
 
         // Every day by default.
@@ -983,12 +1037,13 @@ class AppFlowsTest {
 
     @Test
     fun addHabit_daysOfTheMonth_makeAMonthlyHabit_andTheWeekdaysWaitAsTheyWere() {
+        category("Health", color = "sky")
         openFromMenu("ADD HABIT")
         waitForText("Create")
         rule.onNodeWithText("Habit name").performTextInput("pay rent")
         rule.onNodeWithText("Description").performTextInput("Before the bank shuts.")
         rule.onNodeWithText(MINIMAL_VERSION).performTextInput("Set up the transfer.")
-        rule.onNodeWithContentDescription("Sky").performScrollTo().performClick()
+        pickCategory("Health")
         rule.onNodeWithContentDescription("Water").performScrollTo().performClick()
 
         rule.onNodeWithContentDescription(ADVANCED_OPTIONS).performClick()
@@ -1020,12 +1075,13 @@ class AppFlowsTest {
 
     @Test
     fun addHabit_advancedOptionsLeftAlone_makeAnEveryDayHabit() {
+        category("Health", color = "sky")
         openFromMenu("ADD HABIT")
         waitForText("Create")
         rule.onNodeWithText("Habit name").performTextInput("daily")
         rule.onNodeWithText("Description").performTextInput("Every day.")
         rule.onNodeWithText(MINIMAL_VERSION).performTextInput("Once.")
-        rule.onNodeWithContentDescription("Sky").performScrollTo().performClick()
+        pickCategory("Health")
         rule.onNodeWithContentDescription("Water").performScrollTo().performClick()
         rule.onNodeWithText("Create").performClick()
         waitForText("ADD HABIT")
@@ -1034,12 +1090,13 @@ class AppFlowsTest {
 
     @Test
     fun addHabit_doubleTapOnCreate_makesOneHabitAndStopsAtTheMenu() {
+        category("Health", color = "sky")
         openFromMenu("ADD HABIT")
         waitForText("Create")
         rule.onNodeWithText("Habit name").performTextInput("only once")
         rule.onNodeWithText("Description").performTextInput("Just one.")
         rule.onNodeWithText(MINIMAL_VERSION).performTextInput("Half of one.")
-        rule.onNodeWithContentDescription("Sky").performScrollTo().performClick()
+        pickCategory("Health")
         rule.onNodeWithContentDescription("Water").performScrollTo().performClick()
 
         // Both taps arrive before the screen can redraw and disable the button.
@@ -1059,12 +1116,13 @@ class AppFlowsTest {
 
     @Test
     fun addHabit_rotatingRightAfterCreate_stillLeavesOnceWithOneHabit() {
+        category("Health", color = "sky")
         openFromMenu("ADD HABIT")
         waitForText("Create")
         rule.onNodeWithText("Habit name").performTextInput("rotated create")
         rule.onNodeWithText("Description").performTextInput("Mid-save rotation.")
         rule.onNodeWithText(MINIMAL_VERSION).performTextInput("A turn.")
-        rule.onNodeWithContentDescription("Sky").performScrollTo().performClick()
+        pickCategory("Health")
         rule.onNodeWithContentDescription("Water").performScrollTo().performClick()
 
         // Rotate straight after Create, while the insert may still be running. Whichever finishes
@@ -1083,12 +1141,12 @@ class AppFlowsTest {
 
     @Test
     fun editHabit_doubleTapOnSave_returnsToTheListOnce() {
-        insert(habit("Twice Saved", color = "coral"))
+        insertInCategory(habit("Twice Saved"))
         openFromMenu("EDIT HABIT")
         waitForText("Twice Saved")
         rule.onNodeWithText("Twice Saved").performClick()
         waitForText("Save")
-        rule.onNodeWithContentDescription("Green").performScrollTo().performClick()
+        rule.onNodeWithContentDescription("Coffee").performScrollTo().performClick()
         rule.onNodeWithText("Save").performTouchInput {
             click()
             click()
@@ -1102,12 +1160,13 @@ class AppFlowsTest {
     fun addHabit_formSurvivesRotation_andIsFreshOnNextVisit() {
         openFromMenu("ADD HABIT")
         waitForText("Create")
+        category("Cardio")
         rule.onNodeWithText("Habit name").performTextInput("keep me")
-        rule.onNodeWithContentDescription("Coral").performScrollTo().performClick()
+        pickCategory("Cardio")
 
         rule.activityRule.scenario.recreate()
         waitForText("Keep Me")
-        rule.onNodeWithText("Coral").performScrollTo().assertIsDisplayed()  // "Colour  Coral"
+        rule.onNodeWithText("Cardio").performScrollTo().assertIsDisplayed()  // in the Category field
 
         rule.onNodeWithContentDescription("Back").performClick()
         waitForText("ADD HABIT")
@@ -1185,7 +1244,7 @@ class AppFlowsTest {
 
     @Test
     fun editHabit_saveOnlyRealChanges_discardAsksFirst() {
-        val (id) = insert(habit("Editable", color = "coral"))
+        val (id) = insertInCategory(habit("Editable"))
         openFromMenu("EDIT HABIT")
         waitForText("Editable")
         rule.onNodeWithText("Editable").performClick()
@@ -1198,16 +1257,16 @@ class AppFlowsTest {
         waitForText("Editable")
         rule.onNodeWithText("Save").assertDoesNotExist()
 
-        // Change the colour; header back asks; keep editing; save.
+        // Change the icon; header back asks; keep editing; save.
         rule.onNodeWithText("Editable").performClick()
         waitForText("Save")
-        rule.onNodeWithContentDescription("Green").performScrollTo().performClick()
+        rule.onNodeWithContentDescription("Coffee").performScrollTo().performClick()
         rule.onNodeWithText("Save").assertIsEnabled()
         rule.onNodeWithContentDescription("Back").performClick()
         waitForText("Discard changes?")
         rule.onNodeWithText("Keep editing").performClick()
         rule.onNodeWithText("Save").performClick()
-        waitFor { runBlocking { db.habitDao().getById(id)!!.colorKey } == "green" }
+        waitFor { runBlocking { db.habitDao().getById(id)!!.iconKey } == "coffee" }
 
         // Rename, then system back, then discard: nothing saved.
         waitForText("Editable")
@@ -1225,7 +1284,7 @@ class AppFlowsTest {
     @Test
     fun editHabit_advancedOptions_newDaysCountFromToday_andThePastStaysAsItWas() {
         // Pushups, every day for the last six days, every one done: 6/6, a streak of six.
-        val (id) = insert(habit("Pushups", start = today.minusDays(6)))
+        val (id) = insertInCategory(habit("Pushups", start = today.minusDays(6)))
         runBlocking {
             (1L..6L).forEach { db.completionDao().markDone(Completion(id, today.minusDays(it))) }
         }
@@ -1281,7 +1340,7 @@ class AppFlowsTest {
 
     @Test
     fun editHabit_daysOfTheMonth_leavingTheEditorStillAsksFirst() {
-        val (id) = insert(habit("Rent"))
+        val (id) = insertInCategory(habit("Rent"))
         openFromMenu("EDIT HABIT")
         waitForText("Rent")
         rule.onNodeWithText("Rent").performClick()
@@ -1348,9 +1407,10 @@ class AppFlowsTest {
     fun editingAHabit_leavesItsStatisticsExactlyAsTheyWere() {
         // 21 due days (20 days ago .. today), missed 15, 9 and 4 days ago, today done:
         // 18/21, current streak 4 (3 days ago .. today), longest 5.
-        val (id) = insert(
+        val (id) = insertInCategory(
             habit("Before Edit", start = today.minusDays(20), color = "coral", icon = "dumbbell"),
         )
+        val mind = category("Mind", color = "green")
         val missed = setOf(15L, 9L, 4L)
         runBlocking {
             (0L..20L).filter { it !in missed }.forEach {
@@ -1403,7 +1463,7 @@ class AppFlowsTest {
         rule.onNodeWithText("Description").performTextInput("Changed.")
         rule.onNodeWithText("A little Before Edit.").performTextClearance()
         rule.onNodeWithText(MINIMAL_VERSION).performTextInput("Changed a little.")
-        rule.onNodeWithContentDescription("Green").performScrollTo().performClick()
+        pickCategory("Mind")
         rule.onNodeWithContentDescription("Coffee").performScrollTo().performClick()
         rule.onNodeWithText("Save").performClick()
         waitForText("After Edit")                               // back on the Edit list
@@ -1418,7 +1478,8 @@ class AppFlowsTest {
         val saved = runBlocking { db.habitDao().getById(id)!! }
         assertEquals("After Edit", saved.name)
         assertEquals("Changed a little.", saved.minimalDescription)
-        assertEquals("green", saved.colorKey)
+        assertEquals(mind, saved.categoryId)
+        assertEquals("coral", saved.colorKey)                // its own; it shows Mind's
         assertEquals("coffee", saved.iconKey)
         assertEquals(today.minusDays(20), saved.startDate)
     }
@@ -1627,13 +1688,14 @@ class AppFlowsTest {
 
     @Test
     fun habitOrder_aNewHabitGoesOnTop() {
+        category("Health", color = "sky")
         insert(habit("Existing", position = 0))
         openFromMenu("ADD HABIT")
         waitForText("Create")
         rule.onNodeWithText("Habit name").performTextInput("newcomer")
         rule.onNodeWithText("Description").performTextInput("Fresh.")
         rule.onNodeWithText(MINIMAL_VERSION).performTextInput("Fresher.")
-        rule.onNodeWithContentDescription("Sky").performScrollTo().performClick()
+        pickCategory("Health")
         rule.onNodeWithContentDescription("Water").performScrollTo().performClick()
         rule.onNodeWithText("Create").performClick()
         waitForText("HABIT ORDER")

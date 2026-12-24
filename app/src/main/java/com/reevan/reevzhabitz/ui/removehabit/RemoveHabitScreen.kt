@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.reevan.reevzhabitz.data.Habit
+import com.reevan.reevzhabitz.data.shownColorKey
 import com.reevan.reevzhabitz.ui.common.HabitCard
 import com.reevan.reevzhabitz.ui.common.HabitCheckSection
 import com.reevan.reevzhabitz.ui.common.rememberSubmission
@@ -60,7 +61,9 @@ fun RemoveHabitScreen(
     // composed then to see the removal finish and leave the screen.
     val removing = rememberSubmission(viewModel.submissions, onFinished = onRemoved)
     val habits by viewModel.habits.collectAsStateWithLifecycle()
+    val categories by viewModel.categories.collectAsStateWithLifecycle()
     val all = habits ?: return
+    val categoryById = categories ?: return
     if (all.isEmpty()) {
         Box(
             contentAlignment = Alignment.Center,
@@ -96,6 +99,7 @@ fun RemoveHabitScreen(
                     val isSelected = habit.id in selectedIds
                     SelectableHabitCard(
                         habit = habit,
+                        colorKey = habit.shownColorKey(categoryById),
                         selected = isSelected,
                         onToggle = {
                             selectedIds =
@@ -152,10 +156,11 @@ fun RemoveHabitScreen(
 @Composable
 private fun SelectableHabitCard(
     habit: Habit,
+    colorKey: String,
     selected: Boolean,
     onToggle: () -> Unit,
 ) {
-    val color = HabitColors.forKey(habit.colorKey)
+    val color = HabitColors.forKey(colorKey)
     HabitCard(
         name = habit.name,
         color = color,

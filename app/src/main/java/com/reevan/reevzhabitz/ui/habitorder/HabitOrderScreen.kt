@@ -49,7 +49,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.reevan.reevzhabitz.data.Category
 import com.reevan.reevzhabitz.data.Habit
+import com.reevan.reevzhabitz.data.shownColorKey
 import com.reevan.reevzhabitz.ui.common.HabitCard
 import com.reevan.reevzhabitz.ui.common.HabitCardDivider
 import com.reevan.reevzhabitz.ui.common.SameHeightCards
@@ -84,12 +86,14 @@ fun HabitOrderScreen(
 ) {
     val saving = rememberSubmission(viewModel.submissions, onFinished = onDone)
     val habits by viewModel.habits.collectAsStateWithLifecycle()
+    val categories by viewModel.categories.collectAsStateWithLifecycle()
     // The unsaved order, top first; null until something is moved. Saved across a rotation.
     var edited by rememberSaveable { mutableStateOf<List<Long>?>(null) }
     // Where the user tried to go with an unsaved order, while "Discard changes?" is up.
     var pendingLeave by rememberSaveable { mutableStateOf<List<String>?>(null) }
 
     val all = habits ?: return
+    val categoryById = categories ?: return
     val stored = all.map { it.id }
     val order = shownOrder(edited, stored)
     val changed = order != stored
@@ -118,6 +122,7 @@ fun HabitOrderScreen(
     Column(modifier.fillMaxSize()) {
         ReorderableHabits(
             habits = all,
+            categories = categoryById,
             order = order,
             onOrderChange = { edited = it },
             modifier = Modifier.weight(1f),
@@ -179,6 +184,7 @@ fun HabitOrderScreen(
 @Composable
 private fun ReorderableHabits(
     habits: List<Habit>,
+    categories: Map<Long, Category>,
     order: List<Long>,
     onOrderChange: (List<Long>) -> Unit,
     modifier: Modifier = Modifier,
@@ -271,6 +277,7 @@ private fun ReorderableHabits(
                     val lifted = id == draggedId
                     PositionedHabitCard(
                         habit = habit,
+                        colorKey = habit.shownColorKey(categories),
                         position = index + 1,
                         modifier = Modifier
                             .sameHeightCard()
@@ -311,10 +318,15 @@ private fun ReorderableHabits(
 
 /** A habit card with its description and, at the right end, its place in the order. */
 @Composable
-private fun PositionedHabitCard(habit: Habit, position: Int, modifier: Modifier = Modifier) {
+private fun PositionedHabitCard(
+    habit: Habit,
+    colorKey: String,
+    position: Int,
+    modifier: Modifier = Modifier,
+) {
     HabitCard(
         name = habit.name,
-        color = HabitColors.forKey(habit.colorKey),
+        color = HabitColors.forKey(colorKey),
         icon = HabitIcons.forKey(habit.iconKey),
         description = habit.description,
         modifier = modifier,

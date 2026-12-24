@@ -56,6 +56,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import com.reevan.reevzhabitz.data.shownColorKey
 import com.reevan.reevzhabitz.R
 import com.reevan.reevzhabitz.data.Category
 import com.reevan.reevzhabitz.data.HabitOnDay
@@ -208,7 +209,7 @@ private fun HabitRow(
     onCloseMenu: () -> Unit,
     onMinimal: () -> Unit,
 ) {
-    val color = HabitColors.forKey(item.habit.colorKey)
+    val color = HabitColors.forKey(item.habit.shownColorKey(category))
     val haptics = LocalHapticFeedback.current
     // Where the finger was, so the menu opens beside it rather than at the card's left edge.
     var pressX by remember { mutableFloatStateOf(0f) }

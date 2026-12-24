@@ -16,6 +16,7 @@ import com.reevan.reevzhabitz.data.HabitDao
 import com.reevan.reevzhabitz.data.HabitDatabase
 import com.reevan.reevzhabitz.data.HomeSort
 import com.reevan.reevzhabitz.data.habitSchedule
+import com.reevan.reevzhabitz.data.shownColorKey
 import com.reevan.reevzhabitz.ui.common.sortedFor
 import com.reevan.reevzhabitz.util.TodayClock
 import kotlinx.coroutines.flow.Flow
@@ -37,7 +38,12 @@ data class StatisticsListState(
     val categories: List<CategoryStatsItem> = emptyList(),
     /** Whether any category exists at all, with history or not. */
     val hasCategories: Boolean = categories.isNotEmpty(),
-)
+    /** Every category by id, for the habits' colours. */
+    val categoryById: Map<Long, Category> = emptyMap(),
+) {
+    /** The colour [habit] is shown in: its category's. */
+    fun colorKeyOf(habit: Habit): String = habit.shownColorKey(categoryById)
+}
 
 /** A category on the Statistics list, with how many habits with history its stats cover. */
 data class CategoryStatsItem(val category: Category, val habitCount: Int)
@@ -45,6 +51,8 @@ data class CategoryStatsItem(val category: Category, val habitCount: Int)
 data class HabitStatsState(
     val habit: Habit,
     val history: HabitHistory,
+    /** The colour it is shown in: its category's. */
+    val colorKey: String = habit.colorKey,
 )
 
 data class CategoryStatsState(
@@ -104,6 +112,7 @@ class StatisticsViewModel(
                     counts[category.id]?.let { CategoryStatsItem(category, it) }
                 },
                 hasCategories = categories.isNotEmpty(),
+                categoryById = categories.associateBy { it.id },
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), null)
 
@@ -112,9 +121,16 @@ class StatisticsViewModel(
         combine(
             habitDao.observeById(habitId),
             completionDao.observeFor(habitId),
+            categoryDao.observeAll(),
             today,
-        ) { habit, ticks, day ->
-            habit?.let { HabitStatsState(it, historyOf(it, ticks, day)) }
+        ) { habit, ticks, categories, day ->
+            habit?.let {
+                HabitStatsState(
+                    habit = it,
+                    history = historyOf(it, ticks, day),
+                    colorKey = it.shownColorKey(categories.associateBy { category -> category.id }),
+                )
+            }
         }
 
     /**

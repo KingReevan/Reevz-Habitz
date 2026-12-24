@@ -99,12 +99,12 @@ fun StatisticsListScreen(
                 )
                 else -> SameHeightCards(content.verticalScroll(rememberScrollState())) {
                     state.active.forEach { habit ->
-                        key(habit.id) { StatsHabitCard(habit, onOpen) }
+                        key(habit.id) { StatsHabitCard(habit, state.colorKeyOf(habit), onOpen) }
                     }
                     if (state.deleted.isNotEmpty()) {
                         SectionHeading("Deleted")
                         state.deleted.forEach { habit ->
-                            key(habit.id) { StatsHabitCard(habit, onOpen) }
+                            key(habit.id) { StatsHabitCard(habit, state.colorKeyOf(habit), onOpen) }
                         }
                     }
                 }
@@ -162,10 +162,10 @@ private fun SectionHeading(title: String) {
 }
 
 @Composable
-private fun StatsHabitCard(habit: Habit, onOpen: (Long) -> Unit) {
+private fun StatsHabitCard(habit: Habit, colorKey: String, onOpen: (Long) -> Unit) {
     HabitCard(
         name = habit.name,
-        color = HabitColors.forKey(habit.colorKey),
+        color = HabitColors.forKey(colorKey),
         icon = HabitIcons.forKey(habit.iconKey),
         description = habit.description,
         onClick = { onOpen(habit.id) },

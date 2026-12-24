@@ -316,7 +316,9 @@ class CloudSyncTest {
         ticks.markNotDone(read, today.minusDays(1))
         ticks.markMinimal(walk, today)
         habits.remove(listOf(gone), keepStats = false, today = today)
-        categories.delete(cardio)
+        // Only an empty category can be deleted: Walk moves to Mind first.
+        val mind = categories.create(Category(name = "Mind", colorKey = "sky", iconKey = "book"), listOf(walk))
+        assertTrue(categories.delete(cardio))
         sync.sync()
 
         assertEquals("Read More", cloud.habit(readId)?.name)
@@ -325,7 +327,7 @@ class CloudSyncTest {
         assertEquals(true, cloud.tick(walkId, today)?.minimal)
         assertEquals(true, cloud.habit(goneId)?.deleted)
         assertEquals(true, cloud.category(cardioId)?.deleted)
-        assertNull(cloud.habit(walkId)?.categoryId)
+        assertEquals(categories.getById(mind)!!.uuid, cloud.habit(walkId)?.categoryId)
         // Once the cloud has heard, nothing is left waiting.
         nothingWaiting()
 

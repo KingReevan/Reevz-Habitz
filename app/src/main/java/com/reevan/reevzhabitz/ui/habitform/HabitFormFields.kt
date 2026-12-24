@@ -35,6 +35,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
@@ -147,21 +148,21 @@ fun HabitMinimalField(
 /** The minimal version field's label. */
 const val MINIMAL_VERSION = "Minimal version"
 
-/** The Category field's label, and its "none" choice. */
+/** The Category field's label. */
 const val CATEGORY = "Category"
-const val NO_CATEGORY = "No category"
 
 /**
- * The habit's category, picked from a drop-down of [categories] (A to Z) with "No category" on
- * top. Optional. With no categories made yet it is greyed out and says where to make them. A
- * [selectedId] that matches no category (deleted meanwhile) shows as "No category".
+ * The habit's category, picked from a drop-down of [categories] (A to Z). Required: every habit is
+ * in one, and takes its colour. With no categories made yet it is greyed out and says where to
+ * make them. A [selectedId] that matches no category (none yet, or deleted meanwhile) shows
+ * nothing picked.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HabitCategoryField(
     categories: List<Category>,
     selectedId: Long?,
-    onSelect: (Long?) -> Unit,
+    onSelect: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
@@ -173,29 +174,29 @@ fun HabitCategoryField(
         modifier = modifier,
     ) {
         OutlinedTextField(
-            value = selected?.name ?: NO_CATEGORY,
+            value = selected?.name ?: "",
             onValueChange = {},
             readOnly = true,
             singleLine = true,
             enabled = enabled,
             label = { Text(CATEGORY) },
+            placeholder = { Text("Pick one") },
             leadingIcon = selected?.let { { CategoryBadge(it) } },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
             supportingText = {
-                Text(if (enabled) "Optional." else "No categories yet. Make them in Menu > Categories.")
+                Text(
+                    if (enabled) {
+                        "The habit takes its colour."
+                    } else {
+                        "No categories yet. Make one in Menu > Categories first."
+                    },
+                )
             },
             modifier = Modifier
                 .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled)
                 .fillMaxWidth(),
         )
         ExposedDropdownMenu(expanded = expanded && enabled, onDismissRequest = { expanded = false }) {
-            DropdownMenuItem(
-                text = { Text(NO_CATEGORY) },
-                onClick = {
-                    onSelect(null)
-                    expanded = false
-                },
-            )
             categories.forEach { category ->
                 DropdownMenuItem(
                     text = {
@@ -247,22 +248,34 @@ fun FormSectionTitle(
     }
 }
 
-/** The habit colours as round swatches. The chosen one carries a check mark and a ring. */
+/**
+ * The habit colours as round swatches. The chosen one carries a check mark and a ring. [taken]
+ * colours (colour → the category using it) are faded and can't be picked, unless chosen already.
+ */
 @Composable
 fun HabitColorPicker(
     selectedKey: String?,
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
+    taken: Map<String, String> = emptyMap(),
 ) {
     ChoiceGrid(items = HabitColors.all, modifier = modifier) { color ->
         val selected = color.key == selectedKey
+        val takenBy = taken[color.key]?.takeIf { !selected }
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .size(CellSize)
                 .clip(CircleShape)
-                .selectable(selected = selected, role = Role.RadioButton) { onSelect(color.key) }
-                .semantics { contentDescription = color.label },
+                .selectable(
+                    selected = selected,
+                    enabled = takenBy == null,
+                    role = Role.RadioButton,
+                ) { onSelect(color.key) }
+                .semantics {
+                    contentDescription = takenBy?.let { "${color.label}, used by $it" } ?: color.label
+                }
+                .alpha(if (takenBy != null) TAKEN_ALPHA else 1f),
         ) {
             Box(
                 contentAlignment = Alignment.Center,
@@ -293,6 +306,9 @@ fun HabitColorPicker(
         }
     }
 }
+
+/** How faded a colour another category uses is. */
+private const val TAKEN_ALPHA = 0.25f
 
 /**
  * The habit icons as tiles. Once a colour is chosen every tile previews white-on-that-colour,

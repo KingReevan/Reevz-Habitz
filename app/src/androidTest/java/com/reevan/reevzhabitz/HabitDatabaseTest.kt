@@ -21,6 +21,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -361,6 +362,7 @@ class HabitDatabaseTest {
     @Test
     fun editingAHabit_keepsItsHistoryAndScheduleIntact() = runBlocking {
         val cardio = db.categoryDao().insert(Category(name = "Cardio", colorKey = "coral", iconKey = "run"))
+        val mind = db.categoryDao().insert(Category(name = "Mind", colorKey = "sky", iconKey = "book"))
         val original = habit("Before").copy(
             startDate = day.minusDays(30),
             createdAt = 1_234L,
@@ -380,23 +382,23 @@ class HabitDatabaseTest {
             name = "after the edit",
             description = "New description.",
             minimalDescription = "A little.",
-            colorKey = "green",
             iconKey = "coffee",
-            categoryId = null,
+            categoryId = mind,
             schedule = stored.schedule,
         ).applyTo(stored)
         db.habitDao().update(edited)
 
         val after = db.habitDao().getById(id)!!
         assertEquals("After The Edit", after.name)
-        assertEquals("green", after.colorKey)
+        // Its own colour stays; it is shown in its new category's (Category.shownColorKey).
+        assertEquals("teal", after.colorKey)
         // What the statistics are computed from — none of it may move.
         assertEquals(stored.id, after.id)
         assertEquals(stored.startDate, after.startDate)
         assertEquals(stored.createdAt, after.createdAt)
         assertEquals(stored.deletedOn, after.deletedOn)
         assertEquals("A little.", after.minimalDescription)
-        assertNull(after.categoryId)
+        assertEquals(mind, after.categoryId)
         assertEquals(
             (ticked + day.plusDays(1)).toSet(),
             db.completionDao().observeDatesFor(id).first().toSet(),
@@ -516,7 +518,7 @@ class HabitDatabaseTest {
     }
 
     @Test
-    fun category_save_renamesAndSetsItsActiveHabits_removedOnesStay() = runBlocking {
+    fun category_save_renamesAndMovesItsHabits_removedOnesStay() = runBlocking {
         val walk = db.habitDao().insert(habit("Walk"))
         val run = db.habitDao().insert(habit("Run"))
         val gone = db.habitDao().insert(habit("Gone"))
@@ -529,34 +531,52 @@ class HabitDatabaseTest {
         db.categoryDao().save(
             Category(id = cardio, name = "Running", colorKey = "sky", iconKey = "walk"),
             listOf(run, other),
+            moves = mapOf(walk to reading),
         )
 
         val saved = db.categoryDao().getById(cardio)!!
         assertEquals(listOf("Running", "sky", "walk"), listOf(saved.name, saved.colorKey, saved.iconKey))
         // Still the same category everywhere: only its name, colour and icon are written.
         assertEquals(uuid, saved.uuid)
-        assertNull(categoryOf(walk))           // unticked: out
-        assertEquals(cardio, categoryOf(run))  // still in
+        assertEquals(reading, categoryOf(walk)) // unticked: moved where it was told
+        assertEquals(cardio, categoryOf(run))   // still in
         assertEquals(cardio, categoryOf(other)) // moved in from Reading
-        assertEquals(cardio, categoryOf(gone)) // removed: keeps it for Statistics
-        assertEquals(emptyList<Long>(), db.categoryDao().activeHabitIds(reading))
+        assertEquals(cardio, categoryOf(gone))  // removed: keeps it for Statistics
+        assertEquals(listOf(walk), db.categoryDao().activeHabitIds(reading))
+        // The habits' own colours aren't touched: they show their category's.
+        assertEquals(listOf("teal"), listOf(walk, run, other).map { db.habitDao().getById(it)!!.colorKey }.distinct())
+
+        // A habit left out with nowhere to go stays: a habit is never left with no category.
+        db.categoryDao().save(db.categoryDao().getById(cardio)!!, listOf(other))
+        assertEquals(cardio, categoryOf(run))
     }
 
     @Test
-    fun category_delete_leavesItsHabitsAndTheirHistory_withNoCategory() = runBlocking {
+    fun category_delete_onlyOnceEmpty_removedHabitsKeepItsColourAndTheirHistory() = runBlocking {
         val walk = db.habitDao().insert(habit("Walk"))
         val gone = db.habitDao().insert(habit("Gone"))
         db.completionDao().markDone(Completion(walk, day))
         db.completionDao().markMinimal(gone, day)
         val cardio = db.categoryDao().create(category("Cardio"), listOf(walk, gone))
+        val mind = db.categoryDao().create(category("Mind").copy(colorKey = "sky"), emptyList())
         db.habitDao().remove(listOf(gone), keepStats = true, today = day.plusDays(1))
         val before = completionCount()
 
-        db.categoryDao().delete(cardio)
+        // Walk is still in it, and every habit is in a category: it stays.
+        assertFalse(db.categoryDao().delete(cardio))
+        assertNotNull(db.categoryDao().getById(cardio))
+        assertEquals(cardio, categoryOf(walk))
+        assertEquals(cardio, categoryOf(gone))
+
+        // Moved out, it can go. Only the removed habit is left; it keeps Cardio's colour.
+        db.categoryDao().moveIn(listOf(walk), mind)
+        assertTrue(db.categoryDao().delete(cardio))
 
         assertNull(db.categoryDao().getById(cardio))
-        assertNull(categoryOf(walk))
+        assertEquals(mind, categoryOf(walk))
         assertNull(categoryOf(gone))
+        assertEquals("coral", db.habitDao().getById(gone)!!.colorKey)
+        assertEquals("teal", db.habitDao().getById(walk)!!.colorKey)
         assertEquals("Walk", db.habitDao().getById(walk)!!.name)
         assertEquals(day.plusDays(1), db.habitDao().getById(gone)!!.deletedOn)
         assertEquals(before, completionCount())
@@ -631,24 +651,33 @@ class HabitDatabaseTest {
         db.categoryDao().save(db.categoryDao().getById(cardio)!!.copy(name = "Running"), listOf(a))
         assertEquals(2, db.categoryDao().getById(cardio)!!.dirty)
         assertEquals(4, dirtyOf(a))
+        // Unticked there and moved to Mind: a change for A.
+        val mind = db.categoryDao().create(category("Mind"), emptyList())
+        db.categoryDao().save(db.categoryDao().getById(cardio)!!, emptyList(), moves = mapOf(a to mind))
+        assertEquals(mind, categoryOf(a))
+        assertEquals(5, dirtyOf(a))
 
         db.completionDao().markDone(Completion(a, day))
         assertEquals(1, db.syncDao().completion(a, day)!!.dirty)
 
         dao.remove(listOf(a), keepStats = true, today = day)
-        assertEquals(5, dirtyOf(a))
-        // Waiting to go up: A, B, Running and A's tick.
-        assertEquals(4, db.syncDao().observeUnsynced().first())
+        assertEquals(6, dirtyOf(a))
+        // Waiting to go up: A, B, Running, Mind and A's tick.
+        assertEquals(5, db.syncDao().observeUnsynced().first())
+
+        // Mind deleted, holding only removed A: A leaves it, keeping its colour — a change too.
+        assertTrue(db.categoryDao().delete(mind))
+        assertNull(categoryOf(a))
+        assertEquals(7, dirtyOf(a))
     }
 
     @Test
     fun deletionsForGood_areRememberedUntilTheCloudHears() = runBlocking {
         val dao = db.habitDao()
-        val kept = dao.insertOnTop(habit("Kept"))
         val gone = dao.insertOnTop(habit("Gone"))
         val notStarted = dao.insertOnTop(habit("Later").copy(startDate = day.plusDays(3)))
         val purged = dao.insertOnTop(habit("Purged"))
-        val cardio = db.categoryDao().create(category("Cardio"), listOf(kept))
+        val cardio = db.categoryDao().create(category("Cardio"), emptyList())
         val goneId = dao.getById(gone)!!.uuid
         val laterId = dao.getById(notStarted)!!.uuid
         val purgedId = dao.getById(purged)!!.uuid
@@ -663,8 +692,6 @@ class HabitDatabaseTest {
             setOf("habit" to goneId, "habit" to laterId, "habit" to purgedId, "category" to cardioId),
             erased(),
         )
-        // Kept left the category: that change goes up too.
-        assertNull(categoryOf(kept))
         assertEquals(setOf(goneId, purgedId, laterId), db.syncDao().erased("habit").toSet())
         db.syncDao().forgetErased(listOf(goneId, cardioId))
         assertEquals(setOf("habit" to laterId, "habit" to purgedId), erased())

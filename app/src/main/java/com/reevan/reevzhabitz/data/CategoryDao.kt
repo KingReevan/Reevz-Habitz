@@ -8,8 +8,9 @@ import kotlinx.coroutines.flow.Flow
 
 /**
  * Categories and which habits are in them. Membership lives on the habit ([Habit.categoryId]);
- * every write here changes only that column of `habits`, never anything Statistics reads for a
- * habit.
+ * every write here changes only that column of `habits` (and, when a category is deleted, its
+ * removed habits' own colour), never anything Statistics reads for a habit. A habit always moves
+ * from one category to another, never to none (see [Category]).
  *
  * Cloud sync: every change counts one more for the cloud (`dirty`) on each row it really changes,
  * and a deleted category is remembered in `erased_rows` until the cloud has heard (see [HabitDao]).
@@ -58,15 +59,22 @@ interface CategoryDao {
     )
     suspend fun moveIn(habitIds: List<Long>, categoryId: Long)
 
-    /** Takes every active habit but [keep] out of [categoryId]. Removed habits stay in it. */
+    /** Moves active habit [habitId] out of [from], into [to]. Nothing if it is no longer in [from]. */
     @Query(
-        "UPDATE habits SET categoryId = NULL, dirty = dirty + 1 " +
-            "WHERE categoryId = :categoryId AND deletedOn IS NULL AND id NOT IN (:keep)",
+        "UPDATE habits SET categoryId = :to, dirty = dirty + 1 " +
+            "WHERE id = :habitId AND categoryId = :from AND deletedOn IS NULL",
     )
-    suspend fun moveOutAllBut(categoryId: Long, keep: List<Long>)
+    suspend fun moveOut(habitId: Long, from: Long, to: Long)
 
-    /** Takes every habit, removed ones too, out of [categoryId]. */
-    @Query("UPDATE habits SET categoryId = NULL, dirty = dirty + 1 WHERE categoryId = :categoryId")
+    /**
+     * Takes every habit out of [categoryId] — only removed ones are left by then (see [delete]) —
+     * giving each the category's colour as its own, so it looks the same with no category.
+     */
+    @Query(
+        "UPDATE habits SET categoryId = NULL, " +
+            "colorKey = COALESCE((SELECT colorKey FROM categories WHERE id = :categoryId), colorKey), " +
+            "dirty = dirty + 1 WHERE categoryId = :categoryId",
+    )
     suspend fun emptyOut(categoryId: Long)
 
     /** A new category holding [habitIds]. Returns its id. */
@@ -78,21 +86,27 @@ interface CategoryDao {
     }
 
     /**
-     * Stores [category]'s name, colour and icon, and makes [habitIds] its active habits: any of
-     * them in another category move here; its active habits not among them leave it.
+     * Stores [category]'s name, colour and icon; moves [habitIds] in from any other category, and
+     * each of [moves]' habits (its own, unticked) out to the category it maps to.
      */
     @Transaction
-    suspend fun save(category: Category, habitIds: List<Long>) {
+    suspend fun save(category: Category, habitIds: List<Long>, moves: Map<Long, Long> = emptyMap()) {
         update(category)
-        moveOutAllBut(category.id, habitIds)
+        moves.forEach { (habitId, to) -> moveOut(habitId, from = category.id, to = to) }
         moveIn(habitIds, category.id)
     }
 
-    /** Deletes the category. Its habits stay, with no category; their history is untouched. */
+    /**
+     * Deletes the category if it is empty: no active habit in it. Returns whether it did. A habit
+     * is always in a category, so its habits have to move elsewhere first; removed habits (stats
+     * kept) don't hold it up — they stay, with no category and its colour, history untouched.
+     */
     @Transaction
-    suspend fun delete(id: Long) {
+    suspend fun delete(id: Long): Boolean {
+        if (activeHabitIds(id).isNotEmpty()) return false
         emptyOut(id)
         rememberErased(id)
         deleteRow(id)
+        return true
     }
 }

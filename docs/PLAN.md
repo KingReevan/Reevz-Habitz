@@ -23,6 +23,7 @@ change → build/test → report). At the end of every phase, update "Current pr
 | + | Cloud sync (added 2026-12-14) | Settings > Cloud backup: sign in (Neon Auth, the Reevz Actz project) to back up and sync habits, ticks and categories through the Neon Data API, as Reevz Actz does (schema v6) | ✅ |
 | + | Desktop app (added 2026-12-14) | `OneDrive\Desktop\reevz_habitz_desktop`, like Reevz Actz's desktop app: every syncing screen (no Timer), synced with the phone through the same Neon account; "Reevz Habitz" shortcut on the desktop | ✅ (emulator↔desktop end-to-end check passed 2026-12-24) |
 | + | Changing days (added 2026-12-23) | Edit Habit > Advanced options: change a habit's days from today on (the days before keep theirs); Repeat on by days of the week **or** days of the month, in Add and Edit; in both apps and the cloud (schema v7) | ✅ (installed on the phone 2026-12-24) |
+| + | Category colours (added 2026-12-24) | Every habit is in one category and shows its colour; no colour picker for habits, Category required in Add / Edit; categories' colours unique; unticking a category's habit asks where it goes; only an empty category can be deleted; in both apps (no schema or cloud change) | ✅ (installed on the phone 2026-12-24) |
 
 ---
 
@@ -45,6 +46,9 @@ Each is tagged with the phase that needs the answer; it doesn't block earlier ph
 | Q12 | From when does a change of days count? | + | **From today on** — or from tomorrow if the habit is already ticked today, so that tick still counts. |
 | Q13 | Days of the month: instead of weekdays, or as well? | + | **One or the other.** A toggle on the Advanced page picks which. |
 | Q14 | A day of the month that a month doesn't have (the 31st in April)? | + | **Skip that month**: it isn't due, and no other day is due instead. |
+| Q15 | Habits take their category's colour: what happens to a category with habits when it is deleted? | + | **Only empty categories can be deleted.** Its habits have to be moved elsewhere first; removed habits (stats kept) left in it keep its colour. |
+| Q16 | May two categories share a colour? | + | **No — one colour each.** Colours other categories use are greyed out in the picker. |
+| Q17 | Unticking one of a category's own habits on its page, now that every habit needs a category? | + | **Ask where it goes:** a dialog lists the other categories to move it to. |
 | Q8 | Current streak while today is still unticked: show yesterday's streak until the day ends (Duolingo-style), or 0? | 7 | **Keep yesterday's** until today ends. Likewise an unticked today doesn't count in X/Y yet (it is still red in the calendar). |
 | Q9 | Add Habit: which fields are required? | 3 | **Every field is required, nothing preselected** (Start From still defaults to tomorrow). |
 | Q10 | Headers on Add/Remove/Edit/Statistics/Settings: back arrow + breadcrumb like Menu (e.g. `Home > Menu > Add Habit`)? | 1 | **Yes** — every screen after Menu. |

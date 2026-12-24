@@ -32,7 +32,7 @@ import com.reevan.reevzhabitz.ui.navigation.LeaveGuard
 import java.time.LocalDate
 
 /**
- * The editor for one habit: name, description, minimal version, category, colour and icon, then
+ * The editor for one habit: name, description, minimal version, category (its colour) and icon, then
  * Save — which stores the changes and returns to the list via [onDone]. The icon at the bottom
  * left opens its Advanced options page ([onOpenOptions]; the days it is due on), which is this
  * same screen with [showingOptions] set, so the edits live on while it is open. A change of days
@@ -61,7 +61,6 @@ fun EditHabitScreen(
     val name = rememberTextFieldState()
     var description by rememberSaveable { mutableStateOf("") }
     var minimalDescription by rememberSaveable { mutableStateOf("") }
-    var colorKey by rememberSaveable { mutableStateOf("") }
     var iconKey by rememberSaveable { mutableStateOf("") }
     var categoryId by rememberSaveable { mutableStateOf<Long?>(null) }
     var scheduleChoice by rememberSaveable(stateSaver = ScheduleChoice.Saver) {
@@ -89,7 +88,6 @@ fun EditHabitScreen(
             name.setTextAndPlaceCursorAtEnd(habit.name)
             description = habit.description
             minimalDescription = habit.minimalDescription
-            colorKey = habit.colorKey
             iconKey = habit.iconKey
             categoryId = habit.categoryId
             scheduleChoice = ScheduleChoice.of(habit.schedule)
@@ -106,9 +104,9 @@ fun EditHabitScreen(
         name = name.text.toString(),
         description = description,
         minimalDescription = minimalDescription,
-        colorKey = colorKey,
         iconKey = iconKey,
-        categoryId = categoryId,
+        // One that no longer exists (deleted meanwhile) counts as none, so Save asks for one.
+        categoryId = categoryId?.takeIf { id -> choices.any { it.id == id } },
         schedule = scheduleChoice.schedule,
     )
     val changed = edits.changes(stored)
@@ -142,8 +140,6 @@ fun EditHabitScreen(
             onDescriptionChange = { description = it },
             minimalDescription = minimalDescription,
             onMinimalDescriptionChange = { minimalDescription = it },
-            colorKey = colorKey,
-            onColorChange = { colorKey = it },
             iconKey = iconKey,
             onIconChange = { iconKey = it },
             categories = choices,

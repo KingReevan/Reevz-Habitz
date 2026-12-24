@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.reevan.reevzhabitz.data.Category
+import com.reevan.reevzhabitz.ui.theme.HabitColor
 import com.reevan.reevzhabitz.ui.theme.HabitColors
 import com.reevan.reevzhabitz.ui.theme.HabitIcons
 
@@ -77,12 +78,13 @@ fun HabitFormScaffold(
 }
 
 /**
- * Name, description, minimal version, category, colour and icon — the fields Add and Edit have in
- * common.
+ * Name, description, minimal version, category and icon — the fields Add and Edit have in common.
+ * No colour: a habit takes its category's, so the icon tiles preview on that colour once a
+ * category is picked.
  *
- * [afterDescription] is a slot between the text fields and the pickers, for fields a screen adds
- * of its own (Add Habit's Start From). It sits above the colour and icon grids because they are
- * tall: anything below them is a long scroll away. So does the category, for the same reason.
+ * [afterDescription] is a slot between the text fields and the category, for fields a screen adds
+ * of its own (Add Habit's Start From). It sits above the icon grid because the grid is tall:
+ * anything below it is a long scroll away. So does the category, for the same reason.
  */
 @Composable
 fun HabitDetailsFields(
@@ -91,13 +93,11 @@ fun HabitDetailsFields(
     onDescriptionChange: (String) -> Unit,
     minimalDescription: String,
     onMinimalDescriptionChange: (String) -> Unit,
-    colorKey: String?,
-    onColorChange: (String) -> Unit,
     iconKey: String?,
     onIconChange: (String) -> Unit,
     categories: List<Category>,
     categoryId: Long?,
-    onCategoryChange: (Long?) -> Unit,
+    onCategoryChange: (Long) -> Unit,
     afterDescription: @Composable () -> Unit = {},
 ) {
     HabitNameField(state = name)
@@ -105,21 +105,26 @@ fun HabitDetailsFields(
     HabitMinimalField(value = minimalDescription, onValueChange = onMinimalDescriptionChange)
     afterDescription()
     HabitCategoryField(categories = categories, selectedId = categoryId, onSelect = onCategoryChange)
-    ColorAndIconFields(
-        colorKey = colorKey,
-        onColorChange = onColorChange,
+    val category = categories.firstOrNull { it.id == categoryId }
+    IconField(
         iconKey = iconKey,
+        color = category?.colorKey?.let(HabitColors::forKey),
         onIconChange = onIconChange,
     )
 }
 
-/** The colour swatches and icon tiles, each under its heading: a habit's, or a category's. */
+/**
+ * A category's colour swatches and icon tiles, each under its heading. [takenColors] are the
+ * colours other categories use (colour → its name): greyed out, since no two categories share
+ * one.
+ */
 @Composable
 fun ColorAndIconFields(
     colorKey: String?,
     onColorChange: (String) -> Unit,
     iconKey: String?,
     onIconChange: (String) -> Unit,
+    takenColors: Map<String, String> = emptyMap(),
 ) {
     val color = colorKey?.let(HabitColors::forKey)
 
@@ -129,9 +134,24 @@ fun ColorAndIconFields(
             detail = color?.label ?: "Pick one",
             detailIsPrompt = color == null,
         )
-        HabitColorPicker(selectedKey = colorKey, onSelect = onColorChange)
+        Text(
+            text = "Its habits take this colour. Greyed-out colours belong to other categories.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        HabitColorPicker(selectedKey = colorKey, onSelect = onColorChange, taken = takenColors)
     }
 
+    IconField(iconKey = iconKey, color = color, onIconChange = onIconChange)
+}
+
+/** The icon tiles under their heading, previewing white on [color] once there is one. */
+@Composable
+fun IconField(
+    iconKey: String?,
+    color: HabitColor?,
+    onIconChange: (String) -> Unit,
+) {
     Column {
         FormSectionTitle(
             title = "Icon",

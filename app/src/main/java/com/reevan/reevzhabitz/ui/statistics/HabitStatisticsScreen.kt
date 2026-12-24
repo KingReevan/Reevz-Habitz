@@ -41,7 +41,7 @@ fun HabitStatisticsScreen(
 
     StatsPage(
         name = state.habit.name,
-        colorKey = state.habit.colorKey,
+        colorKey = state.colorKey,
         iconKey = state.habit.iconKey,
         lines = listOf(
             StatLineItem("Days done", "${summary.done}/${summary.due}"),

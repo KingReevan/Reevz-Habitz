@@ -22,7 +22,12 @@ data class Habit(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
     val description: String,
-    /** Key into the habit colour palette. A key, not ARGB, so each theme can pick a variant. */
+    /**
+     * Key into the habit colour palette. A key, not ARGB, so each theme can pick a variant. A habit
+     * is shown in its category's colour ([shownColorKey]); this is the colour it is shown in
+     * without one — its category's when it was created (or when its category was deleted), or the
+     * colour it was given before habits took their category's.
+     */
     val colorKey: String,
     /** Key into the habit icon set. Never a resource id — those change between builds. */
     val iconKey: String,

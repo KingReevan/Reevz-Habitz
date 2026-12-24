@@ -83,7 +83,8 @@ is attached. They are:
 - `AppFlowsTest` — end-to-end flows through the real Activity and **the real database, which it
   wipes before every test** (after signing the app out of the cloud, so it never syncs): Home ticking/order, minimal completion (hold → menu, dash,
   4-a-month limit, old habits without a minimal version), categories (create / edit / delete,
-  unique names, the hold-menu heading, the Category field, a category's stats), navigation, Add (validation, capitalisation,
+  unique names and colours, unticking asks where it goes, only an empty one deletes, the hold-menu
+  heading, the required Category field and the habit taking its colour, a category's stats), navigation, Add (validation, capitalisation,
   double tap, weekdays, days of the month), Remove (keep / delete stats), Edit (save, discard, double tap, changing
   its days — Home follows, past stats stay, no "Discard changes?" coming back from Advanced), Statistics (sections,
   numbers), Habit Order (move by drag and by accessibility action, save, discard), Settings
@@ -132,7 +133,7 @@ Add a flow test here when adding or changing a user-facing flow.
   device-to-device transfer. Don't re-enable either without asking. The app's own cloud copy
   (Neon, below) is the only way habit data leaves the phone, and only once signed in.
 - **Editing a habit must never change its statistics.** Edit only rewrites name, description,
-  colour and icon via `HabitDao.update` (an in-place SQL UPDATE); id, start date, creation time
+  minimal version, category and icon via `HabitDao.update` (an in-place SQL UPDATE); id, start date, creation time
   and completions stay put. A change of days (`HabitDao.changeSchedule`, or `updateWithSchedule`
   with the rest) counts from today — tomorrow if ticked today — and moves the old schedule into
   `pastSchedules` up to the day before, so every earlier day keeps the days it had. Never save habits with `OnConflictStrategy.REPLACE` — SQLite does it
@@ -160,10 +161,14 @@ Target device is a **Nothing Phone (2a) on Android 15 (API 35)**, adb serial `00
   `PastSchedule.encode`, the same in the cloud); `data/Schedule` (`Schedule`, `HabitSchedule`,
   `Habit.isDueOn`) is the one place that says whether a habit is due on a day, pinned by
   `ScheduleTest`; `homePosition` = its place on Home, from Habit Order; `minimalDescription` = its minimal
-  version, "" on habits from before v4; `categoryId` = its category, null for none),
-  `categories` (name, colour key, icon key; **no foreign key** from `habits.categoryId` on
+  version, "" on habits from before v4; `categoryId` = its category, null for none — since
+  2026-12-24 every active habit is in one, and **a habit shows its category's colour**:
+  `Habit.shownColorKey` in `data/Category.kt`, pinned by `ShownColorTest`; its own `colorKey` is
+  only the fallback for no category, set to the category's on Add and on the category's deletion),
+  `categories` (name, colour key — unique, icon key; **no foreign key** from `habits.categoryId` on
   purpose — adding one would make Room rebuild `habits`, which `completions` cascades from —
-  so `CategoryDao.delete` nulls its habits' `categoryId` itself and a dangling id reads as none),
+  so `CategoryDao.delete` (only once it has no active habits) nulls its removed habits'
+  `categoryId` itself, giving them its colour, and a dangling id reads as none),
   `completions` (one row per habit per day done, cascades on hard delete; `minimal` = done only
   minimally, at most `MINIMAL_PER_MONTH` (4) per habit per calendar month, enforced in
   `CompletionDao.markMinimal`), `app_settings`
@@ -220,7 +225,8 @@ Target device is a **Nothing Phone (2a) on Android 15 (API 35)**, adb serial `00
   `letsThrough` lets the options page go back to its editor without "Discard changes?", and the
   page's footnote (`scheduleChangeNote`) says from when a change counts.
 - `ui/habitform/` — form pieces shared with Phase 6's editor: `HabitNameField`, description field,
-  `HabitColorPicker`, `HabitIconPicker`, and `HabitDraft` (validation + `toHabit`).
+  `HabitIconPicker`, `HabitCategoryField`, and `HabitDraft` (validation + `toHabit`, which gives
+  the habit its category's colour); `HabitColorPicker` is the categories' (taken colours greyed).
 - **Habit name capitalisation is display-only** (`OutputTransformation`); `HabitDraft.toHabit`
   applies `capitalizeWords` when saving. Don't move it back into onValueChange or an
   InputTransformation — rewriting text the keyboard is composing desyncs it.
@@ -242,13 +248,17 @@ Target device is a **Nothing Phone (2a) on Android 15 (API 35)**, adb serial `00
   A to Z (`CategoriesScreen`, "New category" bottom right); `NewCategoryScreen` /
   `EditCategoryScreen` share one form — name (`HabitNameField` with a label), the active habits
   as tickable cards (a habit in another category says "In X"; ticking moves it), then
-  `ColorAndIconFields` (shared with the habit form). Rules are the pure `CategoryDraft` (pinned
-  by `CategoryDraftTest`): name, colour and icon required, names unique ignoring case. Edit has
-  Save (real changes only), Delete bottom left (asks; habits stay, uncategorised) and the
-  "Discard changes?" `LeaveGuard`. Every write goes through `CategoryDao`'s transactions and
-  touches only `habits.categoryId`, never a habit's history. A habit's category can also be
-  picked in Add / Edit Habit (`HabitCategoryField`, optional). Home's hold menu shows the habit's
-  category at the top (`HomeUiState.categories`, `CategoryBadge`).
+  `ColorAndIconFields` (colours other categories use greyed out). Rules are the pure
+  `CategoryDraft` (pinned by `CategoryDraftTest`): name, colour and icon required, names unique
+  ignoring case, **colours unique** (its habits show it), and every one of its own habits unticked
+  needs a category to move to (`moves`). On Edit, unticking one of its own habits opens
+  `MoveHabitDialog` (the other categories); Save sends the moves to `CategoryDao.save(…, moves)`.
+  Edit has Save (real changes only), Delete bottom left (**only when empty**: with habits it says
+  to move them first; `CategoryDao.delete` refuses too) and the "Discard changes?" `LeaveGuard`.
+  Every write goes through `CategoryDao`'s transactions and touches only `habits.categoryId` (and,
+  on delete, its removed habits' `colorKey`), never a habit's history. A habit's category is also
+  picked in Add / Edit Habit (`HabitCategoryField`, **required**, no "No category"). Home's hold
+  menu shows the habit's category at the top (`HomeUiState.categories`, `CategoryBadge`).
 - Finishing the day (spec: Home → "All done for the day"): ticking the last habit pops a gold star
   (`HabitzTheme.colors.star`) with a firmer buzz; a green card (`colors.done`) stays pinned at the
   bottom while `isDayComplete`. Whether a *tick* finished the day is decided by the pure
@@ -273,8 +283,9 @@ Target device is a **Nothing Phone (2a) on Android 15 (API 35)**, adb serial `00
 - **Edit Habit and Edit Category write only their own fields** (`HabitDao.updateDetails`,
   `CategoryDao.updateDetails`), never the whole row, so a change pulled from another device while
   an editor is open isn't overwritten. Whole-row writes (`HabitDao.updateRow`) are for tests.
-- Every Add Habit field is required (name, description, minimal version, colour, icon) except
-  Category; nothing is preselected. Edit requires the minimal version too, so an old habit's first edit asks for one.
+- Every Add Habit field is required (name, description, minimal version, category, icon) — there
+  is no colour field, the habit takes its category's; nothing is preselected. Edit requires the
+  minimal version and a category too, so an old habit's first edit asks for them.
   Start From defaults to tomorrow.
 - "Today" also restarts on clock / time zone / date change broadcasts (`util/clockChanges`), because
   the midnight delay counts elapsed time and can't see the wall clock jump.
@@ -297,7 +308,7 @@ Target device is a **Nothing Phone (2a) on Android 15 (API 35)**, adb serial `00
   every soft-deleted habit and its completions after a counted warning. This and Remove without
   stats are the only user-data deletes in the app.
 - `ui/edithabit/` — Edit Habit: list (active incl. not started, the lists' sort, via the shared
-  `ui/common/activeHabitsInListOrder`) → editor for name/description/minimal version/category/colour/icon, and the
+  `ui/common/activeHabitsInListOrder`) → editor for name/description/minimal version/category/icon, and the
   days on its Advanced options page. Save is enabled only for a real, complete change
   (`HabitEdits.changes`, normalised like Add); a change of days saves through
   `HabitDao.updateWithSchedule`, in one transaction. Back with
@@ -320,7 +331,10 @@ Target device is a **Nothing Phone (2a) on Android 15 (API 35)**, adb serial `00
   a breadcrumb tapped mid-save is never overruled. Breadcrumb crumbs before the current one are
   buttons (`BreadcrumbHeader`, tagged `breadcrumbs` for tests); `popTo(index)` jumps to them.
 - `ui/habitform/HabitFormLayout` — `HabitFormScaffold` (scrolling form + fixed bottom-right action)
-  and `HabitDetailsFields` (name, description, colour, icon), shared by Add and Edit.
+  and `HabitDetailsFields` (name, description, minimal version, Add's start date via
+  `afterDescription`, category, icon — the icon tiles preview on the category's colour), shared
+  by Add and Edit; `ColorAndIconFields` is the
+  categories' (a habit has no colour picker).
 - `ui/statistics/` — Statistics list (started active habits, then a "Deleted" section) → one
   habit's screen: a collapsible strip (name; X/Y, current and longest streak) over a month calendar.
   **All rules live in the pure `HabitHistory`** (day colours, numbers, paging range) and are pinned

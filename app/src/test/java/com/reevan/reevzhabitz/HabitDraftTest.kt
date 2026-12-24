@@ -1,5 +1,6 @@
 package com.reevan.reevzhabitz
 
+import com.reevan.reevzhabitz.data.Category
 import com.reevan.reevzhabitz.data.PastSchedule
 import com.reevan.reevzhabitz.data.Schedule
 import com.reevan.reevzhabitz.data.schedule
@@ -25,13 +26,15 @@ class HabitDraftTest {
 
     private val today = LocalDate.of(2026, 10, 3)
 
+    private val health = Category(id = 4, name = "Health", colorKey = "sky", iconKey = "heart")
+
     private val complete = HabitDraft(
         name = "  Drink Water ",
         description = " Eight glasses. ",
         minimalDescription = " Two glasses. ",
-        colorKey = "sky",
         iconKey = "water",
         startDate = today.plusDays(1),
+        category = health,
     )
 
     @Test
@@ -42,7 +45,7 @@ class HabitDraftTest {
         assertFalse(complete.copy(minimalDescription = "").isComplete)
         assertFalse(complete.copy(minimalDescription = " \n ").isComplete)
         assertFalse(complete.copy(name = "   ").isComplete)
-        assertFalse(complete.copy(colorKey = null).isComplete)
+        assertFalse(complete.copy(category = null).isComplete)
         assertFalse(complete.copy(iconKey = null).isComplete)
         assertFalse(complete.copy(schedule = Schedule.Weekly(emptySet())).isComplete)
         assertFalse(complete.copy(schedule = Schedule.Monthly(emptySet())).isComplete)
@@ -71,19 +74,24 @@ class HabitDraftTest {
         assertEquals("Drink Water", habit.name)
         assertEquals("Eight glasses.", habit.description)
         assertEquals("Two glasses.", habit.minimalDescription)
-        assertEquals("sky", habit.colorKey)
         assertEquals("water", habit.iconKey)
         assertEquals(today.plusDays(1), habit.startDate)
         assertEquals(1234L, habit.createdAt)
         assertEquals(0L, habit.id)
         assertNull(habit.deletedOn)
-        assertNull(habit.categoryId)
     }
 
     @Test
-    fun category_isOptional_andAPickedOneIsKept() {
-        assertTrue(complete.copy(categoryId = null).isComplete)
-        assertEquals(4L, complete.copy(categoryId = 4).toHabit(today, 0).categoryId)
+    fun category_isRequired_andTheHabitTakesItsColour() {
+        assertFalse(complete.copy(category = null).isComplete)
+        val habit = complete.toHabit(today, 0)
+        assertEquals(4L, habit.categoryId)
+        // Its own colour is its category's: the one it shows if it ever has no category.
+        assertEquals("sky", habit.colorKey)
+        val fitness = Category(id = 7, name = "Fitness", colorKey = "coral", iconKey = "dumbbell")
+        val moved = complete.copy(category = fitness).toHabit(today, 0)
+        assertEquals(7L, moved.categoryId)
+        assertEquals("coral", moved.colorKey)
     }
 
     @Test
