@@ -22,7 +22,7 @@ change → build/test → report). At the end of every phase, update "Current pr
 | + | Categories (added 2026-12-12) | Menu > Categories: create / edit / delete categories (name, colour, icon) and tick their habits; optional Category field in Add / Edit; category heading in Home's hold menu; a stats page per category, behind a Habits / Categories toggle in Statistics (schema v5) | ✅ |
 | + | Cloud sync (added 2026-12-14) | Settings > Cloud backup: sign in (Neon Auth, the Reevz Actz project) to back up and sync habits, ticks and categories through the Neon Data API, as Reevz Actz does (schema v6) | ✅ |
 | + | Desktop app (added 2026-12-14) | `OneDrive\Desktop\reevz_habitz_desktop`, like Reevz Actz's desktop app: every syncing screen (no Timer), synced with the phone through the same Neon account; "Reevz Habitz" shortcut on the desktop | ✅ (emulator↔desktop end-to-end check passed 2026-12-24) |
-| + | Changing days (added 2026-12-23) | Edit Habit > Advanced options: change a habit's days from today on (the days before keep theirs); Repeat on by days of the week **or** days of the month, in Add and Edit; in both apps and the cloud (schema v7) | ✅ built, tested on the emulator and with the desktop through the cloud (2026-12-24); not on the phone yet |
+| + | Changing days (added 2026-12-23) | Edit Habit > Advanced options: change a habit's days from today on (the days before keep theirs); Repeat on by days of the week **or** days of the month, in Add and Edit; in both apps and the cloud (schema v7) | ✅ (installed on the phone 2026-12-24) |
 
 ---
 

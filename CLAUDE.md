@@ -387,7 +387,8 @@ all are frozen the same way. v6 (cloud: `uuid`, `dirty`, `erased_*`; the hand-wr
 `MIGRATION_5_6`, additive — no table is rebuilt) went onto the phone on 2026-12-14 (every
 habit, tick, category and setting checked identical afterwards) and is frozen too. v7
 (`habits.monthDays`, `habits.pastSchedules`; `AutoMigration(6, 7)`, two columns with defaults)
-is built and tested on the emulator; **it is not on the phone yet** until the next install.
+went onto the phone on 2026-12-24 (every habit, tick, category and setting checked identical,
+nothing marked unsynced) and is frozen too.
 Before any `connectedAndroidTest` on the phone, back up its database (see Data guidelines) — the
 test run uninstalls the app and deletes it. Run instrumented tests on the emulator only: **when
 the phone is plugged in, set `ANDROID_SERIAL=emulator-5554` first**, or Gradle runs them on every
